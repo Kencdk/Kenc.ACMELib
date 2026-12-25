@@ -7,10 +7,16 @@
     /// <summary>
     /// Describes an order in the ACME protocol.
     /// </summary>
-    public class Order : ILocationResponse
+    public class Order : ILocationResponse, IRetryAfterResponse
     {
         [JsonIgnore]
         public Uri? Location { get; set; }
+
+        /// <summary>
+        /// Delay the server asked for before requesting this resource again.
+        /// </summary>
+        [JsonIgnore]
+        public TimeSpan? RetryAfter { get; set; }
 
         [JsonPropertyName("status")]
         [JsonConverter(typeof(JsonStringEnumConverter<ACMEStatus>))]

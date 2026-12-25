@@ -7,8 +7,14 @@
     /// <summary>
     /// Describes an authorization challenge response in the ACME protocol.
     /// </summary>
-    public class AuthorizationChallengeResponse : ILocationResponse
+    public class AuthorizationChallengeResponse : ILocationResponse, IRetryAfterResponse
     {
+        /// <summary>
+        /// Delay the server asked for before requesting this resource again.
+        /// </summary>
+        [JsonIgnore]
+        public TimeSpan? RetryAfter { get; set; }
+
         [JsonPropertyName("identifier")]
         public OrderIdentifier Identifier { get; set; } = null!;
 

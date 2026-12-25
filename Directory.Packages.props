@@ -1,6 +1,7 @@
 <Project>
   <!-- .NET packages. Older targets stay on the .NET 10 LTS versions, so consumers aren't pulled onto a newer major version. -->
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
@@ -26,6 +27,7 @@
     <!-- Test libraries -->
     <PackageVersion Include="FluentAssertions" Version="8.12.1" />
     <PackageVersion Include="Moq" Version="4.21.0" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="MSTest.TestAdapter" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />

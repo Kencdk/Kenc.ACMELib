@@ -27,6 +27,8 @@
     /// </summary>
     public class OrderDomains
     {
+        private static readonly TimeSpan PollingTimeout = TimeSpan.FromMinutes(5);
+
         private readonly Options options;
         private readonly ICloudflareClient cloudflareClient;
         private readonly IACMEClient acmeClient;
@@ -175,18 +177,7 @@
             await Task.WhenAll(completionTasks);
 
             // now that we have validated that all DNS records exists AND completed the challenges - let's check if they completed succesfully
-            Task<AuthorizationChallengeResponse>[] authorizationTasks = order.Authorizations.Select(async challenge =>
-            {
-                AuthorizationChallengeResponse c;
-                do
-                {
-                    c = await acmeClient.GetAuthorizationChallengeAsync(challenge);
-
-                }
-                while (c == null || c.Status == ACMEStatus.Pending);
-
-                return c;
-            }).ToArray();
+            IEnumerable<Task<AuthorizationChallengeResponse>> authorizationTasks = order.Authorizations.Select(uri => acmeClient.WaitForAuthorizationAsync(uri, PollingTimeout));
 
             AuthorizationChallengeResponse[] authorizationResults = await Task.WhenAll(authorizationTasks);
             IEnumerable<IGrouping<ACMEStatus, AuthorizationChallengeResponse>> groupedByStatus = authorizationResults.GroupBy(x => x.Status);
@@ -217,15 +208,8 @@
 
         public async Task<Order> ValidateOrder(Order order)
         {
-            order = await acmeClient.UpdateOrderAsync(order);
+            order = await acmeClient.WaitForOrderAsync(order, PollingTimeout);
             Program.LogLine($"Order status:{order.Status}", true);
-
-            while (order.Status == ACMEStatus.Processing)
-            {
-                await Task.Delay(500);
-                Program.LogLine("Order status = processing; updating..", true);
-                order = await acmeClient.UpdateOrderAsync(order);
-            }
 
             if (order.Status == ACMEStatus.Ready)
             {
@@ -240,11 +224,9 @@
         {
             var certKey = new RSACryptoServiceProvider(4096);
             Order certOrder = await acmeClient.RequestCertificateAsync(order, certKey);
-            while (certOrder.Status == ACMEStatus.Processing)
+            if (certOrder.Status == ACMEStatus.Processing)
             {
-                await Task.Delay(500);
-                Program.LogLine("Order status = processing; updating..", true);
-                certOrder = await acmeClient.UpdateOrderAsync(certOrder);
+                certOrder = await acmeClient.WaitForOrderAsync(certOrder, PollingTimeout);
             }
 
             if (certOrder.Status != ACMEStatus.Valid)
@@ -252,7 +234,8 @@
                 throw new Exception($"Failed to order certificates with {certOrder.Status}, {certOrder.Error.Detail}");
             }
 
-            X509Certificate2 cert = await acmeClient.GetCertificateAsync(certOrder);
+            X509Certificate2Collection chain = await acmeClient.GetCertificateChainAsync(certOrder);
+            X509Certificate2 cert = chain[0];
             var certdata = cert.Export(X509ContentType.Cert);
             var publicKeyFilename = $"{FixFilename(certOrder.Identifiers[0].Value)}.crt";
             File.WriteAllBytes(publicKeyFilename, certdata);
@@ -285,22 +268,10 @@
                 var certificateFileName = $"{FixFilename(certOrder.Identifiers[0].Value)}.cert.pem";
                 await File.WriteAllBytesAsync(certificateFileName, Encoding.ASCII.GetBytes(certificatePem));
 
-                // build up the certificate chain and export as well 
-                X509Chain ch = new();
-                ch.ChainPolicy.RevocationMode = X509RevocationMode.Online;
-                ch.Build(cert);
-
                 var stringBuilder = new StringBuilder();
-                foreach (X509ChainElement element in ch.ChainElements)
+                foreach (X509Certificate2 issuer in chain.Skip(1))
                 {
-                    if (element.Certificate.Thumbprint.Equals(cert.Thumbprint, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var elementPem = PemEncoding.Write("CERTIFICATE", element.Certificate.RawData);
-                    stringBuilder.Append(elementPem);
-                    stringBuilder.AppendLine();
+                    stringBuilder.AppendLine(issuer.ExportCertificatePem());
                 }
 
                 var certificateChainFileName = $"{FixFilename(certOrder.Identifiers[0].Value)}.chain.pem";

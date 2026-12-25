@@ -13,6 +13,15 @@
             private set;
         }
 
+        /// <summary>
+        /// Delay the server asked for before trying again, typically sent when rate limited.
+        /// </summary>
+        public TimeSpan? RetryAfter
+        {
+            get;
+            internal set;
+        }
+
         public string? Descriptor
         {
             get;

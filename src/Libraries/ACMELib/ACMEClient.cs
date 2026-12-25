@@ -7,6 +7,7 @@
     using System.Linq;
     using System.Net;
     using System.Net.Http;
+    using System.Net.Http.Headers;
     using System.Reflection;
     using System.Runtime.InteropServices;
     using System.Security.Cryptography;
@@ -168,6 +169,17 @@
 
         private async Task<X509Certificate2> GetCertificateCoreAsync(Order order, CancellationToken cancellationToken)
         {
+            X509Certificate2Collection chain = await DownloadCertificateChainAsync(order, cancellationToken).ConfigureAwait(false);
+            for (var i = 1; i < chain.Count; i++)
+            {
+                chain[i].Dispose();
+            }
+
+            return chain[0];
+        }
+
+        private async Task<X509Certificate2Collection> DownloadCertificateChainAsync(Order order, CancellationToken cancellationToken)
+        {
             if (order == null)
             {
                 throw new ArgumentNullException(nameof(order));
@@ -180,13 +192,14 @@
 
             Uri certificateUri = order.Certificate ?? throw new ArgumentException("Order has no certificate url.", nameof(order));
             using HttpResponseMessage response = await PostSignedAsync(certificateUri, PostAsGet, cancellationToken).ConfigureAwait(false);
-            var result = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            var certificateBytes = Encoding.UTF8.GetBytes(result);
-#if NET10_0_OR_GREATER
-            return X509CertificateLoader.LoadCertificate(certificateBytes);
-#else
-            return new X509Certificate2(certificateBytes);
-#endif
+            X509Certificate2Collection chain = CertificateParser.ParseChain(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+            return chain.Count == 0 ? throw new InvalidServerResponseException("GetCertificate", certificateUri) : chain;
+        }
+
+        /// <inheritdoc/>
+        public Task<X509Certificate2Collection> GetCertificateChainAsync(Order order, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("get_certificate", () => DownloadCertificateChainAsync(order, cancellationToken));
         }
 
         /// <inheritdoc/>
@@ -508,6 +521,18 @@
             return ReadNonce(response) ?? throw new NoNonceException();
         }
 
+        private static TimeSpan? ReadRetryAfter(HttpResponseMessage response)
+        {
+            RetryConditionHeaderValue? header = response.Headers.RetryAfter;
+            if (header?.Date is DateTimeOffset date)
+            {
+                TimeSpan delay = date - DateTimeOffset.UtcNow;
+                return delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
+            }
+
+            return header?.Delta;
+        }
+
         private static string? ReadNonce(HttpResponseMessage response)
         {
             return response.Headers.TryGetValues("Replay-Nonce", out IEnumerable<string>? values)
@@ -608,7 +633,9 @@
                     if (problem != null)
                     {
                         problem.RawJson = rawStr;
-                        throw ExceptionHelper.CreateException(problem);
+                        ACMEException exception = ExceptionHelper.CreateException(problem);
+                        exception.RetryAfter = ReadRetryAfter(response);
+                        throw exception;
                     }
                 }
 
@@ -626,6 +653,11 @@
             if (result is ILocationResponse locationResponse && response.Headers.Location != null)
             {
                 locationResponse.Location = response.Headers.Location;
+            }
+
+            if (result is IRetryAfterResponse retryAfterResponse)
+            {
+                retryAfterResponse.RetryAfter = ReadRetryAfter(response);
             }
 
             return result;

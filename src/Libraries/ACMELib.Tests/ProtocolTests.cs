@@ -225,6 +225,16 @@ namespace Kenc.ACMELibCore.Tests
             await client.RegisterAsync(Contacts);
         }
 
+        [TestMethod]
+        public async Task ThrowsWhenTheCertificateIsEmpty()
+        {
+            ACMEClient client = await RegisteredClientAsync();
+            var order = new Order { Status = ACMEStatus.Valid, Certificate = new Uri(server.BaseUri, "cert/1") };
+            server.Intercept = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+
+            await Awaiting(() => client.GetCertificateChainAsync(order)).Should().ThrowAsync<InvalidServerResponseException>();
+        }
+
         private static X509Certificate2 CreateCertificate(RSA key) =>
             new CertificateRequest("CN=example.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1).CreateSelfSigned(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
 

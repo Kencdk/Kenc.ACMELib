@@ -42,6 +42,18 @@
         Task<X509Certificate2> GetCertificateAsync(Order order, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Get the certificate matching your order together with its issuers.
+        /// </summary>
+        /// <param name="order">A valid order.</param>
+        /// <param name="cancellationToken">Cancellation token for the async request.</param>
+        /// <returns>The certificate followed by the intermediates, as servers need to present them.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="order"/>.Status isn't <see cref="ACMEStatus.Valid"/></exception>
+        Task<X509Certificate2Collection> GetCertificateChainAsync(Order order, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException($"{GetType()} doesn't support downloading certificate chains.");
+        }
+
+        /// <summary>
         /// Gets the directory listing from the specified ACME server.
         /// </summary>
         /// <param name="token">Cancellation token for the async requests.</param>
