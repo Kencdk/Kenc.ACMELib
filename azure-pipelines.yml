@@ -1,4 +1,5 @@
-# pipeline for building Kenc.ACMELib.
+# pipeline for building and releasing Kenc.ACMELib.
+# Approvals live on the acmelib-github and acmelib-nuget environments, without them every main build is published.
 
 trigger:
 - main
@@ -58,7 +59,6 @@ stages:
 
 - stage: Build_Steps
   displayName: Build_Steps
-  condition: always()
   jobs:  
   - job: Build_Steps
     timeoutInMinutes: 10 # how long to run the job before automatically cancelling
@@ -80,17 +80,112 @@ stages:
       name:  dotnet_build
     - script: "dotnet test $(solution) --no-build -c $(BuildConfiguration) --logger trx"
       name:  dotnet_test
-    - task: CopyFiles@2
-      inputs:
-        Contents: 'drops/$(BuildConfiguration)/**/**'
-        TargetFolder: '$(build.artifactstagingdirectory)'
     - task: PublishTestResults@2
       inputs:
         testRunner: VSTest
         testResultsFiles: 'src/**/*.trx'
         failTaskOnFailedTests: true
-    - task: PublishBuildArtifacts@1
+    - task: CopyFiles@2
+      displayName: Collect packages
       inputs:
-        PathtoPublish: '$(Build.ArtifactStagingDirectory)'
-        ArtifactName: 'drop'
-        publishLocation: 'Container'
+        Contents: |
+          drops/$(BuildConfiguration)/**/*.nupkg
+          drops/$(BuildConfiguration)/**/*.snupkg
+        TargetFolder: '$(Pipeline.Workspace)/packages'
+        flattenFolders: true
+    - publish: '$(Pipeline.Workspace)/packages'
+      displayName: Publish packages
+      artifact: packages
+
+- ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+  - stage: Release_Dev
+    displayName: Internal feed
+    dependsOn: Build_Steps
+    jobs:
+    - deployment: Push_Internal_Feed
+      displayName: Push to the internal feed
+      timeoutInMinutes: 10
+      environment: acmelib-dev
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+            - download: current
+              artifact: packages
+            - task: NuGetAuthenticate@1
+            # Azure Artifacts requires an API key, but ignores its value.
+            - script: >-
+                dotnet nuget push "$(Pipeline.Workspace)/packages/*.nupkg"
+                --source "https://pkgs.dev.azure.com/kenc/_packaging/4564161a-4a7c-4345-b2de-bc4d8d6233a5/nuget/v3/index.json"
+                --api-key az
+                --no-symbols
+                --skip-duplicate
+              displayName: Push package
+
+  - stage: Release_GitHub
+    displayName: GitHub release
+    dependsOn: Release_Dev
+    jobs:
+    - deployment: Create_GitHub_Release
+      displayName: Create the GitHub release
+      timeoutInMinutes: 10
+      environment: acmelib-github
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+            - download: current
+              artifact: packages
+            - bash: |
+                set -euo pipefail
+                isPreRelease=false
+                makeLatest=true
+                if [[ "$BUILD_BUILDNUMBER" == *-* ]]; then
+                  isPreRelease=true
+                  makeLatest=false
+                fi
+                echo "##vso[task.setvariable variable=isPreRelease]$isPreRelease"
+                echo "##vso[task.setvariable variable=makeLatest]$makeLatest"
+              displayName: Detect prerelease
+            - task: GitHubRelease@1
+              displayName: Create release
+              inputs:
+                gitHubConnection: 8d5d313a-7072-4e8d-abef-02321771768d
+                repositoryName: '$(Build.Repository.Name)'
+                action: create
+                target: '$(Build.SourceVersion)'
+                tagSource: userSpecifiedTag
+                tag: '$(Build.BuildNumber)'
+                title: '$(Build.BuildNumber)'
+                assets: '$(Pipeline.Workspace)/packages/*.nupkg'
+                isPreRelease: '$(isPreRelease)'
+                makeLatest: '$(makeLatest)'
+                addChangeLog: true
+                changeLogCompareToRelease: lastNonDraftRelease
+                changeLogType: commitBased
+
+  - stage: Release_NuGet
+    displayName: nuget.org
+    dependsOn: Release_GitHub
+    variables:
+    # nuget.org keys expire within 30 days, renew NuGetApiKey in this group before approving.
+    - group: acmelib-nuget
+    jobs:
+    - deployment: Push_NuGet
+      displayName: Push to nuget.org
+      timeoutInMinutes: 10
+      environment: acmelib-nuget
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+            - download: current
+              artifact: packages
+            - bash: >-
+                dotnet nuget push "$(Pipeline.Workspace)/packages/*.nupkg"
+                --source https://api.nuget.org/v3/index.json
+                --api-key "$NUGET_API_KEY"
+                --skip-duplicate
+              displayName: Push package and symbols
+              env:
+                NUGET_API_KEY: $(NuGetApiKey)
