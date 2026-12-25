@@ -10,17 +10,17 @@
     public class Order : ILocationResponse
     {
         [JsonIgnore]
-        public Uri Location { get; set; }
+        public Uri? Location { get; set; }
 
         [JsonPropertyName("status")]
-        [JsonConverter(typeof(JsonStringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter<ACMEStatus>))]
         public ACMEStatus Status { get; set; }
 
         [JsonPropertyName("expires")]
         public DateTime? Expires { get; set; }
 
         [JsonPropertyName("identifiers")]
-        public OrderIdentifier[] Identifiers { get; set; }
+        public OrderIdentifier[] Identifiers { get; set; } = null!;
 
         [JsonPropertyName("notBefore")]
         public DateTime? NotBefore { get; set; }
@@ -29,15 +29,15 @@
         public DateTime? NotAfter { get; set; }
 
         [JsonPropertyName("error")]
-        public Problem Error { get; set; }
+        public Problem? Error { get; set; }
 
         [JsonPropertyName("authorizations")]
-        public Uri[] Authorizations { get; set; }
+        public Uri[] Authorizations { get; set; } = null!;
 
         [JsonPropertyName("finalize")]
-        public Uri Finalize { get; set; }
+        public Uri Finalize { get; set; } = null!;
 
         [JsonPropertyName("certificate")]
-        public Uri Certificate { get; set; }
+        public Uri? Certificate { get; set; }
     }
 }

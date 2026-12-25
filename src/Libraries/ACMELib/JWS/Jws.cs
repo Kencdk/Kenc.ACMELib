@@ -1,9 +1,13 @@
 ﻿namespace Kenc.ACMELib.JsonWebSignature
 {
     using System;
+#if NET10_0_OR_GREATER
+    using System.Diagnostics.CodeAnalysis;
+#endif
     using System.Security.Cryptography;
     using System.Text;
     using System.Text.Json;
+    using System.Text.Json.Serialization.Metadata;
     using Kenc.ACMELib.ACMEObjects;
 
     /// <summary>
@@ -22,13 +26,30 @@
             jwk = new Jwk
             {
                 KeyType = "RSA",
-                Exponent = Utilities.Base64UrlEncoded(publicParameters.Exponent),
-                Modulus = Utilities.Base64UrlEncoded(publicParameters.Modulus),
+                Exponent = Utilities.Base64UrlEncoded(publicParameters.Exponent!),
+                Modulus = Utilities.Base64UrlEncoded(publicParameters.Modulus!),
                 KeyId = keyId
             };
         }
 
+#if NET10_0_OR_GREATER
+        [RequiresUnreferencedCode("Serializes the payload through reflection. Use the overload accepting JsonTypeInfo when trimming.")]
+        [RequiresDynamicCode("Serializes the payload through reflection. Use the overload accepting JsonTypeInfo with native AOT.")]
+#endif
         public JwsMessage Encode<TPayload>(TPayload payload, JwsHeader protectedHeader)
+        {
+            return EncodeJson(JsonSerializer.Serialize(payload), protectedHeader);
+        }
+
+        public JwsMessage Encode<TPayload>(TPayload payload, JsonTypeInfo<TPayload> payloadTypeInfo, JwsHeader protectedHeader)
+        {
+            return EncodeJson(JsonSerializer.Serialize(payload, payloadTypeInfo), protectedHeader);
+        }
+
+        /// <summary>
+        /// Signs an already serialized payload; an empty string produces the empty payload used by POST-as-GET.
+        /// </summary>
+        internal JwsMessage EncodeJson(string payloadJson, JwsHeader protectedHeader)
         {
             if (protectedHeader == null)
             {
@@ -47,8 +68,8 @@
 
             var message = new JwsMessage
             {
-                Payload = Utilities.Base64UrlEncoded(JsonSerializer.Serialize(payload)),
-                Protected = Utilities.Base64UrlEncoded(JsonSerializer.Serialize(protectedHeader))
+                Payload = Utilities.Base64UrlEncoded(payloadJson),
+                Protected = Utilities.Base64UrlEncoded(JsonSerializer.Serialize(protectedHeader, AcmeJsonContext.Default.JwsHeader))
             };
 
             message.Signature = Utilities.Base64UrlEncoded(
@@ -73,7 +94,10 @@
 
         internal void SetKeyId(Account account)
         {
-            jwk.KeyId = account.Location.ToString();
+            if (account.Location != null)
+            {
+                jwk.KeyId = account.Location.ToString();
+            }
         }
     }
 }

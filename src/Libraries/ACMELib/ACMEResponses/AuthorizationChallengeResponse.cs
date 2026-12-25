@@ -10,10 +10,10 @@
     public class AuthorizationChallengeResponse : ILocationResponse
     {
         [JsonPropertyName("identifier")]
-        public OrderIdentifier Identifier { get; set; }
+        public OrderIdentifier Identifier { get; set; } = null!;
 
         [JsonPropertyName("status")]
-        [JsonConverter(typeof(JsonStringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter<ACMEStatus>))]
         public ACMEStatus Status { get; set; }
 
         [JsonPropertyName("expires")]
@@ -23,9 +23,9 @@
         public bool Wildcard { get; set; }
 
         [JsonPropertyName("challenges")]
-        public AuthorizationChallenge[] Challenges { get; set; }
+        public AuthorizationChallenge[] Challenges { get; set; } = null!;
 
         [JsonIgnore]
-        public Uri Location { get; set; }
+        public Uri? Location { get; set; }
     }
 }

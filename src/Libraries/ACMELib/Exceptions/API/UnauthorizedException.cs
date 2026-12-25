@@ -6,7 +6,7 @@
     [ACMEException("urn:ietf:params:acme:error:unauthorized")]
     public class UnauthorizedException : ACMEException
     {
-        public UnauthorizedException(int status, string detail) : base(status, detail)
+        public UnauthorizedException(int status, string? detail) : base(status, detail)
         {
         }
     }

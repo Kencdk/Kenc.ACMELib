@@ -7,6 +7,6 @@
     /// </summary>
     public interface ILocationResponse
     {
-        Uri Location { get; set; }
+        Uri? Location { get; set; }
     }
 }

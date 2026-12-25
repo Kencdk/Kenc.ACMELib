@@ -8,6 +8,6 @@
     public class AuthorizeChallenge
     {
         [JsonPropertyName("keyAuthorization")]
-        public string KeyAuthorization { get; set; }
+        public string? KeyAuthorization { get; set; }
     }
 }

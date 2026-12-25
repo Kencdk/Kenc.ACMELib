@@ -38,7 +38,7 @@
         /// <param name="order">A valid order.</param>
         /// <param name="cancellationToken">Cancellation token for the async request.</param>
         /// <returns>A <see cref="X509Certificate2"/> for the specified domain(s).</returns>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="order"/>.Status isn't <see cref="Order.Valid"/></exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="order"/>.Status isn't <see cref="ACMEStatus.Valid"/></exception>
         Task<X509Certificate2> GetCertificateAsync(Order order, CancellationToken cancellationToken = default);
 
         /// <summary>

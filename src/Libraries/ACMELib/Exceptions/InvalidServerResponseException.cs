@@ -20,7 +20,6 @@
         /// Initializes a new instance of the <see cref="InvalidServerResponseException"/> class.
         /// </summary>
         /// <param name="request">Type of request.</param>
-        /// <param name="response">Response message.</param>
         /// <param name="requestUri">Uri of request.</param>
         public InvalidServerResponseException(string request, Uri requestUri) : base($"Invalid response from server during {request}.")
         {

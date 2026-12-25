@@ -30,18 +30,18 @@
         }
 
         [JsonPropertyName("alg")]
-        public string Algorithm { get; set; }
+        public string? Algorithm { get; set; }
 
         [JsonPropertyName("jwk")]
-        public Jwk Key { get; set; }
+        public Jwk? Key { get; set; }
 
         [JsonPropertyName("kid")]
-        public string KeyId { get; set; }
+        public string? KeyId { get; set; }
 
         [JsonPropertyName("nonce")]
-        public string Nonce { get; set; }
+        public string? Nonce { get; set; }
 
         [JsonPropertyName("url")]
-        public Uri Url { get; set; }
+        public Uri? Url { get; set; }
     }
 }

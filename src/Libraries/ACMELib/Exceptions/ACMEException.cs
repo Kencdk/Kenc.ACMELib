@@ -13,13 +13,13 @@
             private set;
         }
 
-        public string Descriptor
+        public string? Descriptor
         {
             get;
             private set;
         }
 
-        public ACMEException(int status, string detail, string descriptor = default) : base(detail)
+        public ACMEException(int status, string? detail, string? descriptor = default) : base(detail)
         {
             Status = status;
             if (string.IsNullOrEmpty(descriptor))

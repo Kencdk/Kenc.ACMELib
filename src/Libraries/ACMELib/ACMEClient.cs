@@ -3,11 +3,7 @@
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
-#if DEBUG
-    using System.Diagnostics;
-#else
     using System.IO;
-#endif
     using System.Linq;
     using System.Net.Http;
     using System.Reflection;
@@ -16,6 +12,7 @@
     using System.Security.Cryptography.X509Certificates;
     using System.Text;
     using System.Text.Json;
+    using System.Text.Json.Serialization.Metadata;
     using System.Threading;
     using System.Threading.Tasks;
     using Kenc.ACMELib.ACMEObjects;
@@ -31,19 +28,14 @@
     public class ACMEClient : IACMEClient
     {
         private const string ApplicationJoseAndJson = "application/jose+json";
-        private const string ApplicationPemCertChainMime = "application/pem-certificate-chain";
         private const string ApplicationProblemJsonMime = "application/problem+json";
-        private static readonly JsonSerializerOptions JsonSettings = new()
-        {
-            WriteIndented = true,
-        };
 
         private readonly HttpClient client;
         private readonly Uri endpoint;
         private readonly Jws jws;
         private readonly ConcurrentQueue<string> nonces = new();
 
-        public ACMEDirectory Directory { get; private set; }
+        public ACMEDirectory? Directory { get; private set; }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ACMEClient"/> class.
@@ -62,9 +54,9 @@
             {
                 // add the user agent header, if one isn't added already.
                 Type acmeClientType = typeof(ACMEClient);
-                AssemblyFileVersionAttribute runtimeVersion = acmeClientType.Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>();
+                AssemblyFileVersionAttribute? runtimeVersion = acmeClientType.Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>();
 
-                var userAgent = $"{acmeClientType.FullName}/{runtimeVersion.Version} ({RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture})";
+                var userAgent = $"{acmeClientType.FullName}/{runtimeVersion?.Version} ({RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture})";
                 client.DefaultRequestHeaders.UserAgent.TryParseAdd(userAgent);
             }
         }
@@ -86,41 +78,34 @@
                 KeyAuthorization = authorization
             };
 
-            return await PostAsync<AuthorizationChallengeResponse>(uri, message, cancellationToken);
+            return await PostAsync(uri, message, AcmeJsonContext.Default.AuthorizeChallenge, AcmeJsonContext.Default.AuthorizationChallengeResponse, cancellationToken);
         }
 
         public async Task<Account> GetAccountAsync(CancellationToken cancellationToken = default)
         {
-            if (Directory == null)
-            {
-                await GetDirectoryAsync(cancellationToken);
-            }
-
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken);
             var message = new Account
             {
                 OnlyReturnExisting = true
             };
 
-            return await PostAsync<Account>(Directory.NewAccount, message, cancellationToken);
+            return await PostAsync(directory.NewAccount, message, AcmeJsonContext.Default.Account, AcmeJsonContext.Default.Account, cancellationToken);
         }
 
         public async Task<AuthorizationChallengeResponse> GetAuthorizationChallengeAsync(Uri uri, CancellationToken cancellationToken = default)
         {
-            AuthorizationChallengeResponse result = await GetAsync<AuthorizationChallengeResponse>(uri, cancellationToken);
-            if (result is AuthorizationChallengeResponse acmeOrder)
-            {
-                if (result.Challenges != null)
-                {
-                    foreach (AuthorizationChallenge challenge in result.Challenges)
-                    {
-                        challenge.AuthorizationToken = challenge.Type == "dns-01" ? jws.GetDNSKeyAuthorization(challenge.Token) : jws.GetKeyAuthorization(challenge.Token);
-                    }
-                }
+            AuthorizationChallengeResponse result = await GetAsync(uri, AcmeJsonContext.Default.AuthorizationChallengeResponse, cancellationToken)
+                ?? throw new InvalidServerResponseException("GetAuthorizationChallenge", uri);
 
-                return acmeOrder;
+            if (result.Challenges != null)
+            {
+                foreach (AuthorizationChallenge challenge in result.Challenges)
+                {
+                    challenge.AuthorizationToken = challenge.Type == "dns-01" ? jws.GetDNSKeyAuthorization(challenge.Token) : jws.GetKeyAuthorization(challenge.Token);
+                }
             }
 
-            throw new InvalidServerResponseException("GetAuthorizationChallenge", Directory.NewAccount);
+            return result;
         }
 
         public async Task<X509Certificate2> GetCertificateAsync(Order order, CancellationToken cancellationToken = default)
@@ -135,7 +120,9 @@
                 throw new ArgumentOutOfRangeException($"{nameof(order)}.{nameof(order.Status)}", "Order status is not in valid range.");
             }
 
-            var result = await GetAsync<string>(order.Certificate, cancellationToken);
+            Uri certificateUri = order.Certificate ?? throw new ArgumentException("Order has no certificate url.", nameof(order));
+            using HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Get, certificateUri), cancellationToken);
+            var result = await response.Content.ReadAsStringAsync();
             var certificateBytes = Encoding.UTF8.GetBytes(result);
 #if NET10_0_OR_GREATER
             return X509CertificateLoader.LoadCertificate(certificateBytes);
@@ -146,20 +133,22 @@
 
         public async Task<ACMEDirectory> GetDirectoryAsync(CancellationToken token = default)
         {
-            Directory = await RequestDirectoryAsync(token);
-            return Directory;
+            ACMEDirectory directory = await RequestDirectoryAsync(token);
+            Directory = directory;
+            return directory;
         }
 
         public async Task<ACMEDirectory> InitializeAsync()
         {
-            await GetDirectoryAsync();
+            ACMEDirectory directory = await GetDirectoryAsync();
             await NewNonceAsync();
-            return Directory;
+            return directory;
         }
 
         public async Task<AuthorizationChallengeResponse> NewAuthorizationAsync(string domain, CancellationToken cancellationToken = default)
         {
-            if (Directory.NewAuthz == null)
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken);
+            if (directory.NewAuthz == null)
             {
                 throw new InvalidOperationException("Target CA doesn't support PreAuthorization requests.");
             }
@@ -170,34 +159,31 @@
                 Value = domain
             };
 
-            return await PostAsync<AuthorizationChallengeResponse>(Directory.NewAuthz, request, cancellationToken);
+            return await PostAsync(directory.NewAuthz, request, AcmeJsonContext.Default.PreAuthorizationRequest, AcmeJsonContext.Default.AuthorizationChallengeResponse, cancellationToken);
         }
 
         public async Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken = default)
         {
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken);
             var message = new Order
             {
                 Expires = DateTime.UtcNow.AddDays(2),
                 Identifiers = identifiers.ToArray()
             };
 
-            return await PostAsync<Order>(Directory.NewOrder, message, cancellationToken);
+            return await PostAsync(directory.NewOrder, message, AcmeJsonContext.Default.Order, AcmeJsonContext.Default.Order, cancellationToken);
         }
 
         public async Task<Account> RegisterAsync(string[] contacts, CancellationToken cancellationToken = default)
         {
-            if (Directory == null)
-            {
-                await GetDirectoryAsync(cancellationToken);
-            }
-
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken);
             var message = new Account
             {
                 TermsOfServiceAgreed = true,
                 Contacts = contacts,
             };
 
-            return await PostAsync<Account>(Directory.NewAccount, message, cancellationToken);
+            return await PostAsync(directory.NewAccount, message, AcmeJsonContext.Default.Account, AcmeJsonContext.Default.Account, cancellationToken);
         }
 
         public async Task<Order> RequestCertificateAsync(Order order, RSACryptoServiceProvider key, CancellationToken cancellationToken = default)
@@ -233,7 +219,7 @@
                 CSR = Utilities.Base64UrlEncoded(csr.CreateSigningRequest())
             };
 
-            return await PostAsync<Order>(order.Finalize, message, cancellationToken);
+            return await PostAsync(order.Finalize, message, AcmeJsonContext.Default.FinalizeRequest, AcmeJsonContext.Default.Order, cancellationToken);
         }
 
         public async Task RevokeCertificateAsync(X509Certificate certificate, RevocationReason revocationReason, CancellationToken cancellationToken = default)
@@ -249,7 +235,11 @@
                 Certificate = Utilities.Base64UrlEncoded(certificate.GetRawCertData())
             };
 
-            await PostAsync<string>(Directory.RevokeCertificate, revocationRequest, cancellationToken);
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken);
+            using HttpResponseMessage response = await PostAsync(
+                directory.RevokeCertificate,
+                JsonSerializer.Serialize(revocationRequest, AcmeJsonContext.Default.CertificateRevocationRequest),
+                cancellationToken);
         }
 
         public async Task<AuthorizationChallengeResponse> UpdateChallengeAsync(Uri uri, string token, CancellationToken cancellationToken = default)
@@ -259,7 +249,7 @@
                 KeyAuthorization = jws.GetKeyAuthorization(token)
             };
 
-            return await PostAsync<AuthorizationChallengeResponse>(uri, message, cancellationToken);
+            return await PostAsync(uri, message, AcmeJsonContext.Default.AuthorizeChallenge, AcmeJsonContext.Default.AuthorizationChallengeResponse, cancellationToken);
         }
 
         public async Task<Order> UpdateOrderAsync(Order order, CancellationToken cancellationToken = default)
@@ -272,63 +262,61 @@
             // check order.location
             return order.Location == null || !order.Location.IsAbsoluteUri
                 ? throw new InvalidOperationException($"order location {order.Location} is either null or not an absolute uri")
-                : await GetAsync<Order>(order.Location, cancellationToken);
+                : await GetAsync(order.Location, AcmeJsonContext.Default.Order, cancellationToken);
         }
 
-        private async Task<TResult> GetAsync<TResult>(Uri uri, CancellationToken cancellationToken) where TResult : class
+        private async Task<ACMEDirectory> EnsureDirectoryAsync(CancellationToken cancellationToken)
         {
-            var httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, uri);
-            return await SendRequest<TResult>(httpRequestMessage, cancellationToken);
+            return Directory ?? await GetDirectoryAsync(cancellationToken);
         }
 
-        private async Task<string> HeadAsync(Uri uri, CancellationToken cancellationToken)
+        private async Task<TResult> GetAsync<TResult>(Uri uri, JsonTypeInfo<TResult> resultType, CancellationToken cancellationToken) where TResult : class
         {
-            var httpRequestMessage = new HttpRequestMessage(HttpMethod.Head, uri);
-            return await SendRequest<string>(httpRequestMessage, cancellationToken);
+            using HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Get, uri), cancellationToken);
+            return await ReadAsync(response, resultType, cancellationToken);
         }
 
-        private async Task<string> NewNonceAsync(CancellationToken cancellationToken = default)
+        private async Task NewNonceAsync(CancellationToken cancellationToken = default)
         {
-            return await HeadAsync(Directory.NewNonce, cancellationToken);
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken);
+            using HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Head, directory.NewNonce), cancellationToken);
         }
 
-        private async Task<TResult> PostAsync<TResult>(Uri uri, object message, CancellationToken cancellationToken) where TResult : class
+        private async Task<TResult> PostAsync<TPayload, TResult>(Uri uri, TPayload payload, JsonTypeInfo<TPayload> payloadType, JsonTypeInfo<TResult> resultType, CancellationToken cancellationToken) where TResult : class
         {
-            string nonce;
-            while (true)
+            using HttpResponseMessage response = await PostAsync(uri, JsonSerializer.Serialize(payload, payloadType), cancellationToken);
+            return await ReadAsync(response, resultType, cancellationToken);
+        }
+
+        private async Task<HttpResponseMessage> PostAsync(Uri uri, string payloadJson, CancellationToken cancellationToken)
+        {
+            string? nonce;
+            while (!nonces.TryDequeue(out nonce))
             {
-                if (nonces.TryDequeue(out nonce))
-                {
-                    break;
-                }
-
                 await NewNonceAsync(cancellationToken);
             }
 
-            JwsMessage encodedMessage = jws.Encode(message, new JwsHeader(nonce, uri));
-            var jsonString = JsonSerializer.Serialize(encodedMessage);
-            var content = new StringContent(jsonString, Encoding.UTF8, ApplicationJoseAndJson);
-
-            var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uri)
-            {
-                Content = content
-            };
+            JwsMessage encodedMessage = jws.EncodeJson(payloadJson, new JwsHeader(nonce, uri));
+            var content = new StringContent(JsonSerializer.Serialize(encodedMessage, AcmeJsonContext.Default.JwsMessage), Encoding.UTF8, ApplicationJoseAndJson);
 
             // workaround the fact that ACME can't handle having a charset in the content-type.
-            httpRequestMessage.Content.Headers.ContentType.CharSet = null;
-            return await SendRequest<TResult>(httpRequestMessage, cancellationToken);
+            content.Headers.ContentType!.CharSet = null;
+            return await SendAsync(new HttpRequestMessage(HttpMethod.Post, uri) { Content = content }, cancellationToken);
         }
 
         private async Task<ACMEDirectory> RequestDirectoryAsync(CancellationToken cancellationToken = default)
         {
             var uri = new Uri(endpoint, "directory");
-            return await GetAsync<ACMEDirectory>(uri, cancellationToken);
+            return await GetAsync(uri, AcmeJsonContext.Default.ACMEDirectory, cancellationToken);
         }
 
-        private async Task<TResult> SendRequest<TResult>(HttpRequestMessage httpRequestMessage, CancellationToken cancellationToken) where TResult : class
+        /// <summary>
+        /// Sends the request, collects the nonce and turns problem documents into exceptions.
+        /// </summary>
+        private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            HttpResponseMessage httpResponseMessage = await client.SendAsync(httpRequestMessage, cancellationToken);
-            if (httpResponseMessage.Headers.TryGetValues("Replay-Nonce", out IEnumerable<string> replayValues))
+            HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
+            if (response.Headers.TryGetValues("Replay-Nonce", out IEnumerable<string>? replayValues))
             {
                 foreach (var nonce in replayValues)
                 {
@@ -339,62 +327,50 @@
                 }
             }
 
-            if (!httpResponseMessage.IsSuccessStatusCode)
+            if (response.IsSuccessStatusCode)
             {
-                if (httpResponseMessage.Content.Headers.ContentType.MediaType.Equals(ApplicationProblemJsonMime, StringComparison.OrdinalIgnoreCase))
-                {
-                    var rawStr = await httpResponseMessage.Content.ReadAsStringAsync();
-                    Problem problem = JsonSerializer.Deserialize<Problem>(rawStr);
-                    problem.RawJson = rawStr;
-                    ExceptionHelper.ThrowException(problem);
-                }
-
-                // throw the HttpRequestException
-                httpResponseMessage.EnsureSuccessStatusCode();
+                return response;
             }
 
-            TResult responseContent = null;
-            if (httpResponseMessage.Content != null && httpResponseMessage.Content.Headers.ContentLength > 0)
+            using (response)
             {
-                if (httpResponseMessage.Content.Headers.ContentType.MediaType.Equals(ApplicationPemCertChainMime, StringComparison.OrdinalIgnoreCase))
+                if (ApplicationProblemJsonMime.Equals(response.Content.Headers.ContentType?.MediaType, StringComparison.OrdinalIgnoreCase))
                 {
-                    var responseStr = await httpResponseMessage.Content.ReadAsStringAsync();
-                    responseContent = (TResult)(object)responseStr;
-                }
-                else
-                {
-#if DEBUG
-                    // while debugging; have easy access to the response message.
-                    var responseStr = await httpResponseMessage.Content.ReadAsStringAsync();
-                    responseContent = JsonSerializer.Deserialize<TResult>(responseStr, JsonSettings);
-#else
-                    using Stream stream = await httpResponseMessage.Content.ReadAsStreamAsync();
-                    responseContent = await JsonSerializer.DeserializeAsync<TResult>(stream, JsonSettings, cancellationToken);
-#endif
+                    var rawStr = await response.Content.ReadAsStringAsync();
+                    Problem? problem = JsonSerializer.Deserialize(rawStr, AcmeJsonContext.Default.Problem);
+                    if (problem != null)
+                    {
+                        problem.RawJson = rawStr;
+                        throw ExceptionHelper.CreateException(problem);
+                    }
                 }
 
-                if (httpResponseMessage.Headers.TryGetValues("Location", out IEnumerable<string> locationValues))
-                {
-                    if (responseContent is ILocationResponse locationResponse)
-                    {
-                        // there should only be a single location header.
-                        locationResponse.Location = new Uri(locationValues.First());
-                    }
-#if DEBUG
-                    else
-                    {
-                        Debug.WriteLine($"{nameof(ACMEClient)}: Response had location: {string.Join(',', locationValues)} but interface not applied to {responseContent?.GetType()}");
-                    }
-#endif
-                }
+                response.EnsureSuccessStatusCode();
+                throw new InvalidOperationException("Unreachable, the status code was not successful.");
+            }
+        }
+
+        private async Task<TResult> ReadAsync<TResult>(HttpResponseMessage response, JsonTypeInfo<TResult> resultType, CancellationToken cancellationToken) where TResult : class
+        {
+            if (!(response.Content?.Headers.ContentLength > 0))
+            {
+                return null!;
             }
 
-            if (responseContent is not null and Account account)
+            using Stream stream = await response.Content.ReadAsStreamAsync();
+            TResult? result = await JsonSerializer.DeserializeAsync(stream, resultType, cancellationToken);
+
+            if (result is ILocationResponse locationResponse && response.Headers.Location != null)
+            {
+                locationResponse.Location = response.Headers.Location;
+            }
+
+            if (result is Account account)
             {
                 jws.SetKeyId(account);
             }
 
-            return responseContent;
+            return result!;
         }
     }
 }

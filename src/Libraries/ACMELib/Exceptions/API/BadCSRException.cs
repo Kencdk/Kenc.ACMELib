@@ -9,7 +9,7 @@
     [ACMEException("urn:ietf:params:acme:error:badcsr")]
     public class BadCSRException : ACMEException
     {
-        public BadCSRException(int status, string detail) : base(status, detail)
+        public BadCSRException(int status, string? detail) : base(status, detail)
         {
         }
     }
