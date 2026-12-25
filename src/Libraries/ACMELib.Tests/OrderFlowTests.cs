@@ -117,7 +117,7 @@ namespace Kenc.ACMELibCore.Tests
 
         internal static OrderIdentifier Dns(string value) => new() { Type = "dns", Value = value };
 
-        private static ACMEClient CreateClient(FakeAcmeServer server, RSA key) => new(server.DirectoryUri, key, new HttpClient(server, disposeHandler: false));
+        internal static ACMEClient CreateClient(FakeAcmeServer server, RSA key) => new(server.DirectoryUri, key, new HttpClient(server, disposeHandler: false));
 
         private static string ExpectedDnsValue(RSA key)
         {

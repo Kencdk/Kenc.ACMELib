@@ -17,8 +17,11 @@
     {
         private readonly Jwk jwk;
         private readonly RSA rsa;
+        private string? keyId;
 
-        public Jws(RSA rsa, string keyId)
+        internal bool HasKeyId => !string.IsNullOrWhiteSpace(keyId);
+
+        public Jws(RSA rsa, string? keyId)
         {
             this.rsa = rsa ?? throw new ArgumentNullException(nameof(rsa));
 
@@ -27,9 +30,9 @@
             {
                 KeyType = "RSA",
                 Exponent = Utilities.Base64UrlEncoded(publicParameters.Exponent!),
-                Modulus = Utilities.Base64UrlEncoded(publicParameters.Modulus!),
-                KeyId = keyId
+                Modulus = Utilities.Base64UrlEncoded(publicParameters.Modulus!)
             };
+            this.keyId = keyId;
         }
 
 #if NET10_0_OR_GREATER
@@ -49,7 +52,7 @@
         /// <summary>
         /// Signs an already serialized payload; an empty string produces the empty payload used by POST-as-GET.
         /// </summary>
-        internal JwsMessage EncodeJson(string payloadJson, JwsHeader protectedHeader)
+        internal JwsMessage EncodeJson(string payloadJson, JwsHeader protectedHeader, bool useJwk = false)
         {
             if (protectedHeader == null)
             {
@@ -57,9 +60,9 @@
             }
 
             protectedHeader.Algorithm = "RS256";
-            if (!string.IsNullOrWhiteSpace(jwk.KeyId))
+            if (HasKeyId && !useJwk)
             {
-                protectedHeader.KeyId = jwk.KeyId;
+                protectedHeader.KeyId = keyId;
             }
             else
             {
@@ -96,7 +99,7 @@
         {
             if (account.Location != null)
             {
-                jwk.KeyId = account.Location.ToString();
+                keyId = account.Location.ToString();
             }
         }
     }

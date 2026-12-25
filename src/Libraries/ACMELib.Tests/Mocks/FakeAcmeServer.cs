@@ -59,13 +59,19 @@ namespace Kenc.ACMELibCore.Tests.Mocks
         public int BadNonceResponses { get; set; }
 
         /// <summary>When false, resource endpoints only accept POST-as-GET, as RFC 8555 section 6.3 requires.</summary>
-        public bool AllowPlainGet { get; set; } = true;
+        public bool AllowPlainGet { get; set; }
 
         /// <summary>Send bodies without a Content-Length header, as chunked responses do.</summary>
         public bool OmitContentLength { get; set; }
 
         /// <summary>Stop handing out nonces.</summary>
         public bool WithholdNonces { get; set; }
+
+        /// <summary>Overrides the status reported for the authorization.</summary>
+        public string AuthorizationStatus { get => authorizationStatus; set => authorizationStatus = value; }
+
+        /// <summary>Send the order url with order responses.</summary>
+        public bool SendOrderLocation { get; set; } = true;
 
         /// <summary>Number of times the order reports "processing" before it becomes valid.</summary>
         public int ProcessingResponses { get; set; }
@@ -159,9 +165,10 @@ namespace Kenc.ACMELibCore.Tests.Mocks
                 "new-nonce" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) },
                 "new-acct" => NewAccount(header, JsonNode.Parse(payload).AsObject()),
                 "new-order" => NewOrder(JsonNode.Parse(payload).AsObject()),
-                "new-authz" => Json(AuthorizationJson(), HttpStatusCode.Created, AuthorizationUri),
+                "new-authz" => JsonNode.Parse(payload)["identifier"] == null ? Problem(HttpStatusCode.BadRequest, "malformed", "Missing identifier") : Json(AuthorizationJson(), HttpStatusCode.Created, AuthorizationUri),
                 "authz/1" => Json(AuthorizationJson()),
-                "chall/1" => CompleteChallenge(),
+                // an empty payload only reads the challenge, "{}" is what starts validation.
+                "chall/1" => payload == "{}" ? CompleteChallenge() : payload == string.Empty ? Json(ChallengeJson()) : Problem(HttpStatusCode.BadRequest, "malformed", "Unexpected challenge payload"),
                 "finalize/1" => FinalizeOrder(JsonNode.Parse(payload).AsObject()),
                 "order/1" => GetOrder(),
                 "cert/1" => Body(certificatePem, "application/pem-certificate-chain"),
@@ -241,6 +248,11 @@ namespace Kenc.ACMELibCore.Tests.Mocks
 
         private HttpResponseMessage NewOrder(JsonObject payload)
         {
+            if (payload.ContainsKey("status") || payload.ContainsKey("expires"))
+            {
+                return Problem(HttpStatusCode.BadRequest, "malformed", "status and expires are set by the server");
+            }
+
             orderedDomains = payload["identifiers"].AsArray().Select(x => (string)x["value"]).ToArray();
             return Json(OrderJson(), HttpStatusCode.Created, OrderUri);
         }
@@ -268,7 +280,7 @@ namespace Kenc.ACMELibCore.Tests.Mocks
                 RandomNumberGenerator.GetBytes(16));
             certificatePem = leaf.ExportCertificatePem() + "\n" + issuer.ExportCertificatePem() + "\n";
             orderStatus = ProcessingResponses > 0 ? "processing" : "valid";
-            return Json(OrderJson(), location: OrderUri);
+            return Json(OrderJson(), location: SendOrderLocation ? OrderUri : null);
         }
 
         private HttpResponseMessage GetOrder()
@@ -278,7 +290,7 @@ namespace Kenc.ACMELibCore.Tests.Mocks
                 orderStatus = "valid";
             }
 
-            return Json(OrderJson(), location: OrderUri);
+            return Json(OrderJson(), location: SendOrderLocation ? OrderUri : null);
         }
 
         private JsonObject OrderJson()

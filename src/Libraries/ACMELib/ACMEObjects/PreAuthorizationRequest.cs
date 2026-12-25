@@ -1,7 +1,9 @@
 ﻿namespace Kenc.ACMELib.ACMEObjects
 {
+    using System;
     using System.Text.Json.Serialization;
 
+    [Obsolete("Use IACMEClient.NewAuthorizationAsync, this type is no longer used.")]
     public class PreAuthorizationRequest
     {
         [JsonPropertyName("type")]
