@@ -14,8 +14,8 @@ namespace Kenc.ACMELib
         public Uri? DirectoryUri { get; set; }
 
         /// <summary>
-        /// Key identifying the ACME account. The caller owns the key, it must outlive the client.
+        /// RSA key, or ECDSA key on the P-256, P-384 or P-521 curve, identifying the ACME account. The caller owns the key, it must outlive the client.
         /// </summary>
-        public RSA? AccountKey { get; set; }
+        public AsymmetricAlgorithm? AccountKey { get; set; }
     }
 }

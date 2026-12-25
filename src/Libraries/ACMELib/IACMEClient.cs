@@ -84,8 +84,22 @@
         /// <param name="key">The private key to sign the certificate request with.</param>
         /// <param name="cancellationToken">Cancellation token for the async request.</param>
         /// <returns>An updated <see cref="Order"/> object.</returns>
-        /// <remarks>The subject name for the request is the first identifier in <paramref name="order"/>. Subsequent identifiers are added as alternative names.</remarks>
+        /// <remarks>All identifiers in <paramref name="order"/> are added as alternative names. The subject is the first one which isn't a wildcard, if any.</remarks>
         Task<Order> RequestCertificateAsync(Order order, RSACryptoServiceProvider key, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Request a certificate for an RSA or ECDSA key.
+        /// </summary>
+        /// <param name="order">A previously completed order.</param>
+        /// <param name="key">The private key to sign the certificate request with.</param>
+        /// <param name="cancellationToken">Cancellation token for the async request.</param>
+        /// <returns>An updated <see cref="Order"/> object.</returns>
+        Task<Order> RequestCertificateAsync(Order order, AsymmetricAlgorithm key, CancellationToken cancellationToken = default)
+        {
+            return key is RSACryptoServiceProvider rsa
+                ? RequestCertificateAsync(order, rsa, cancellationToken)
+                : throw new NotSupportedException($"{GetType()} only supports {nameof(RSACryptoServiceProvider)} keys.");
+        }
 
         /// <summary>
         /// Updates a challenge record.

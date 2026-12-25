@@ -89,22 +89,33 @@
             _ = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ACMEClient"/> class.
+        /// </summary>
+        /// <param name="endpoint">The selected endpoint of the ACME server.</param>
+        /// <param name="ecdsaKey">Account key on the P-256, P-384 or P-521 curve.</param>
+        /// <param name="httpClient">An instance of a <see cref="HttpClient"/> for API requests.</param>
+        /// <param name="logger">Receives diagnostic messages.</param>
+        public ACMEClient(Uri endpoint, ECDsa ecdsaKey, HttpClient httpClient, ILogger<ACMEClient>? logger = null) : this(endpoint, ecdsaKey, () => httpClient, logger ?? NullLogger<ACMEClient>.Instance, AcmeMetrics.Shared)
+        {
+            _ = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        }
+
         /// <remarks>
         /// <paramref name="createHttpClient"/> is called for every request, so factories can rotate handlers during the lifetime of this instance.
         /// </remarks>
         /// <param name="endpoint">The selected endpoint of the ACME server.</param>
-        /// <param name="rsaKey">Encryption key for account.</param>
+        /// <param name="accountKey">RSA or ECDSA key for the account.</param>
         /// <param name="createHttpClient">Provides the client to send a request with.</param>
         /// <param name="logger">Receives diagnostic messages.</param>
         /// <param name="metrics">Instruments to record to.</param>
-        internal ACMEClient(Uri endpoint, RSA rsaKey, Func<HttpClient> createHttpClient, ILogger<ACMEClient> logger, AcmeMetrics metrics)
+        internal ACMEClient(Uri endpoint, AsymmetricAlgorithm accountKey, Func<HttpClient> createHttpClient, ILogger<ACMEClient> logger, AcmeMetrics metrics)
         {
             this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
-            _ = rsaKey ?? throw new ArgumentNullException(nameof(rsaKey));
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
             this.createHttpClient = createHttpClient;
             this.metrics = metrics;
-            jws = new Jws(rsaKey, string.Empty);
+            jws = Jws.Create(accountKey);
         }
 
         /// <inheritdoc/>
@@ -265,7 +276,13 @@
             return ExecuteAsync("finalize_order", () => RequestCertificateCoreAsync(order, key, cancellationToken));
         }
 
-        private async Task<Order> RequestCertificateCoreAsync(Order order, RSACryptoServiceProvider key, CancellationToken cancellationToken)
+        /// <inheritdoc/>
+        public Task<Order> RequestCertificateAsync(Order order, AsymmetricAlgorithm key, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("finalize_order", () => RequestCertificateCoreAsync(order, key, cancellationToken));
+        }
+
+        private async Task<Order> RequestCertificateCoreAsync(Order order, AsymmetricAlgorithm key, CancellationToken cancellationToken)
         {
             if (order == null)
             {
@@ -372,7 +389,7 @@
             return string.Equals(identifier.Type, "ip", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static CertificateRequest CreateCertificateRequest(OrderIdentifier[] identifiers, RSA key)
+        private static CertificateRequest CreateCertificateRequest(OrderIdentifier[] identifiers, AsymmetricAlgorithm key)
         {
             var subjectAlternativeNames = new SubjectAlternativeNameBuilder();
             foreach (OrderIdentifier identifier in identifiers)
@@ -393,11 +410,13 @@
                 .OrderBy(x => x.StartsWith("*", StringComparison.Ordinal))
                 .FirstOrDefault();
 
-            var request = new CertificateRequest(
-                new X500DistinguishedName(commonName == null ? string.Empty : "CN=" + commonName),
-                key,
-                HashAlgorithmName.SHA256,
-                RSASignaturePadding.Pkcs1);
+            var subject = new X500DistinguishedName(commonName == null ? string.Empty : "CN=" + commonName);
+            CertificateRequest request = key switch
+            {
+                RSA rsa => new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1),
+                ECDsa ecdsa => new CertificateRequest(subject, ecdsa, ecdsa.KeySize > 256 ? HashAlgorithmName.SHA384 : HashAlgorithmName.SHA256),
+                _ => throw new NotSupportedException($"Certificate keys must be RSA or ECDSA, not {key.GetType().Name}."),
+            };
             request.CertificateExtensions.Add(subjectAlternativeNames.Build(critical: commonName == null));
             return request;
         }

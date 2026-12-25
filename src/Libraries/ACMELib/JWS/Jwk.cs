@@ -22,6 +22,15 @@
         [JsonPropertyName("e")]
         public string? Exponent { get; set; }
 
+        [JsonPropertyName("crv")]
+        public string? Curve { get; set; }
+
+        [JsonPropertyName("x")]
+        public string? X { get; set; }
+
+        [JsonPropertyName("y")]
+        public string? Y { get; set; }
+
         [JsonPropertyName("d")]
         public string? D { get; set; }
 

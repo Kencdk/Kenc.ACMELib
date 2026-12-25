@@ -1,6 +1,7 @@
 namespace Kenc.ACMELib
 {
     using System.Collections.Generic;
+    using System.Security.Cryptography;
     using Microsoft.Extensions.Options;
 
     internal sealed class AcmeClientOptionsValidator : IValidateOptions<AcmeClientOptions>
@@ -13,9 +14,9 @@ namespace Kenc.ACMELib
                 failures.Add($"{nameof(AcmeClientOptions)}.{nameof(AcmeClientOptions.DirectoryUri)} must be an absolute url.");
             }
 
-            if (options.AccountKey == null)
+            if (options.AccountKey is not (RSA or ECDsa))
             {
-                failures.Add($"{nameof(AcmeClientOptions)}.{nameof(AcmeClientOptions.AccountKey)} is required.");
+                failures.Add($"{nameof(AcmeClientOptions)}.{nameof(AcmeClientOptions.AccountKey)} must be an RSA or ECDSA key.");
             }
 
             return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
