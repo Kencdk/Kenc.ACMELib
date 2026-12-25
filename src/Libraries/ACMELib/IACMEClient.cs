@@ -69,6 +69,32 @@
         Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Sends an order with a certificate profile, or as the replacement of an earlier certificate.
+        /// </summary>
+        /// <param name="identifiers">Identifiers to request a certificate for.</param>
+        /// <param name="options">Optional settings of the order.</param>
+        /// <param name="cancellationToken">Cancellation token for the async request.</param>
+        /// <returns>An <see cref="Order"/> object with details for the requested identifiers.</returns>
+        /// <exception cref="ArgumentException">Thrown when the server doesn't offer the requested profile.</exception>
+        Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, AcmeOrderOptions options, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException($"{GetType()} doesn't support order options.");
+        }
+
+        /// <summary>
+        /// Asks the server when to renew a certificate.
+        /// </summary>
+        /// <remarks>Prefer this over a fixed number of days, as certificate lifetimes are getting shorter.</remarks>
+        /// <param name="certificate">Certificate issued by the same server.</param>
+        /// <param name="cancellationToken">Cancellation token for the async request.</param>
+        /// <returns><see cref="RenewalInfo"/></returns>
+        /// <exception cref="InvalidOperationException">Thrown when the server doesn't offer renewal information.</exception>
+        Task<RenewalInfo> GetRenewalInfoAsync(X509Certificate2 certificate, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException($"{GetType()} doesn't support renewal information.");
+        }
+
+        /// <summary>
         /// Register a new account using the previously supplied <see cref="RSA"/> key.
         /// </summary>
         /// <param name="contacts">Means of contact as a string array</param>

@@ -19,6 +19,12 @@ namespace Kenc.ACMELib.ACMEObjects
     {
         [JsonPropertyName("identifiers")]
         public OrderIdentifier[] Identifiers { get; set; } = null!;
+
+        [JsonPropertyName("profile")]
+        public string? Profile { get; set; }
+
+        [JsonPropertyName("replaces")]
+        public string? Replaces { get; set; }
     }
 
     internal sealed class NewAuthorizationRequest

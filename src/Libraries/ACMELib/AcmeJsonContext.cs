@@ -18,6 +18,7 @@ namespace Kenc.ACMELib
     [JsonSerializable(typeof(NewOrderRequest))]
     [JsonSerializable(typeof(Order))]
     [JsonSerializable(typeof(Problem))]
+    [JsonSerializable(typeof(RenewalInfo))]
     internal sealed partial class AcmeJsonContext : JsonSerializerContext
     {
     }

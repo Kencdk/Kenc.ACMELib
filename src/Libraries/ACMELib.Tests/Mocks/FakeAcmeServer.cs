@@ -43,6 +43,7 @@ namespace Kenc.ACMELibCore.Tests.Mocks
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var request = new CertificateRequest("CN=Fake ACME CA", key, HashAlgorithmName.SHA256);
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
             issuer = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
         }
 
@@ -159,6 +160,13 @@ namespace Kenc.ACMELibCore.Tests.Mocks
                 return Problem(HttpStatusCode.BadRequest, "malformed", "POST-as-GET requests must have an empty payload");
             }
 
+            if (relative.StartsWith("renewal-info/", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
+            {
+                HttpResponseMessage response = Body("""{"suggestedWindow":{"start":"2027-01-02T04:00:00Z","end":"2027-01-03T04:00:00Z"},"explanationURL":"https://acme.test/why"}""", "application/json");
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(6));
+                return response;
+            }
+
             return relative switch
             {
                 "directory" => Json(DirectoryJson()),
@@ -272,6 +280,7 @@ namespace Kenc.ACMELibCore.Tests.Mocks
                 CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions,
                 RSASignaturePadding.Pkcs1);
 
+            ReceivedCsr.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(issuer, includeKeyIdentifier: true, includeIssuerAndSerial: false));
             using X509Certificate2 leaf = ReceivedCsr.Create(
                 issuer.SubjectName,
                 X509SignatureGenerator.CreateForECDsa(issuer.GetECDsaPrivateKey()),

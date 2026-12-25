@@ -40,6 +40,12 @@
         [JsonPropertyName("authorizations")]
         public Uri[] Authorizations { get; set; } = null!;
 
+        [JsonPropertyName("profile")]
+        public string? Profile { get; set; }
+
+        [JsonPropertyName("replaces")]
+        public string? Replaces { get; set; }
+
         [JsonPropertyName("finalize")]
         public Uri Finalize { get; set; } = null!;
 

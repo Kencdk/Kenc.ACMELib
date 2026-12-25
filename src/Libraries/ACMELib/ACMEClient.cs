@@ -254,15 +254,57 @@
         /// <inheritdoc/>
         public Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken = default)
         {
-            return ExecuteAsync("create_order", () => OrderCoreAsync(identifiers, cancellationToken));
+            return ExecuteAsync("create_order", () => OrderCoreAsync(identifiers, new AcmeOrderOptions(), cancellationToken));
         }
 
-        private async Task<Order> OrderCoreAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken)
+        /// <inheritdoc/>
+        public Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, AcmeOrderOptions options, CancellationToken cancellationToken = default)
         {
+            return ExecuteAsync("create_order", () => OrderCoreAsync(identifiers, options, cancellationToken));
+        }
+
+        private async Task<Order> OrderCoreAsync(IEnumerable<OrderIdentifier> identifiers, AcmeOrderOptions options, CancellationToken cancellationToken)
+        {
+            _ = options ?? throw new ArgumentNullException(nameof(options));
+
             ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken).ConfigureAwait(false);
-            var message = new NewOrderRequest { Identifiers = identifiers.ToArray() };
+            if (options.Profile != null && directory.Meta?.Profiles?.ContainsKey(options.Profile) != true)
+            {
+                throw new ArgumentException($"Target CA doesn't offer the profile {options.Profile}.", nameof(options));
+            }
+
+            var message = new NewOrderRequest
+            {
+                Identifiers = identifiers.ToArray(),
+                Profile = options.Profile,
+
+                // Servers without renewal information can reject the unknown field.
+                Replaces = directory.RenewalInfo == null ? null : options.Replaces,
+            };
 
             return await PostAsync(directory.NewOrder, message, AcmeJsonContext.Default.NewOrderRequest, AcmeJsonContext.Default.Order, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc/>
+        public Task<RenewalInfo> GetRenewalInfoAsync(X509Certificate2 certificate, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("get_renewal_info", () => GetRenewalInfoCoreAsync(certificate, cancellationToken));
+        }
+
+        private async Task<RenewalInfo> GetRenewalInfoCoreAsync(X509Certificate2 certificate, CancellationToken cancellationToken)
+        {
+            var certificateId = AcmeCertificateId.Create(certificate);
+            ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken).ConfigureAwait(false);
+            if (directory.RenewalInfo == null)
+            {
+                throw new InvalidOperationException("Target CA doesn't support renewal information.");
+            }
+
+            // RFC 9773 requires this request to be unauthenticated.
+            var uri = new Uri($"{directory.RenewalInfo.AbsoluteUri.TrimEnd('/')}/{certificateId}");
+            using HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Get, uri), cancellationToken).ConfigureAwait(false);
+            RenewalInfo result = await ReadAsync(response, uri, AcmeJsonContext.Default.RenewalInfo).ConfigureAwait(false);
+            return result.SuggestedWindow == null ? throw new InvalidServerResponseException("GetRenewalInfo", uri) : result;
         }
 
         /// <inheritdoc/>
