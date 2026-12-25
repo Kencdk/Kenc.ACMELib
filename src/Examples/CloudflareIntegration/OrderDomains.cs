@@ -6,88 +6,41 @@
     using System.IO;
     using System.Linq;
     using System.Net;
-    using System.Net.Http;
     using System.Security.Cryptography;
     using System.Security.Cryptography.X509Certificates;
     using System.Text;
     using System.Threading.Tasks;
     using DnsClient;
-    using DnsClient.Protocol;
     using Kenc.ACMELib;
     using Kenc.ACMELib.ACMEObjects;
     using Kenc.ACMELib.ACMEResponses;
     using Kenc.ACMELib.Examples.Shared;
     using Kenc.ACMELib.Exceptions.API;
-    using Kenc.Cloudflare.Core;
     using Kenc.Cloudflare.Core.Clients;
     using Kenc.Cloudflare.Core.Clients.Enums;
     using Kenc.Cloudflare.Core.Entities;
     using Kenc.Cloudflare.Core.Exceptions;
-    using Microsoft.Extensions.Configuration;
-    using Microsoft.Extensions.DependencyInjection;
+    using TxtRecord = DnsClient.Protocol.TxtRecord;
 
     /// <summary>
     ///  Class containing logic to order domains.
     /// </summary>
     public class OrderDomains
     {
+        private static readonly TimeSpan PollingTimeout = TimeSpan.FromMinutes(5);
+
         private readonly Options options;
         private readonly ICloudflareClient cloudflareClient;
-        private readonly ACMEClient acmeClient;
+        private readonly IACMEClient acmeClient;
         private ACMEDirectory acmeDirectory;
 
         private Dictionary<string, Zone> CloudflareZones;
 
-        public OrderDomains(Options options)
+        public OrderDomains(Options options, ICloudflareClient cloudflareClient, IACMEClient acmeClient)
         {
-            var cfgBuilder = new ConfigurationBuilder();
-            cfgBuilder.AddInMemoryCollection(new Dictionary<string, string>
-            {
-                ["Username"] = options.Username,
-                ["ApiKey"] = options.ApiKey,
-                ["Endpoint"] = CloudflareAPIEndpoint.V4Endpoint.ToString(),
-            });
-            IConfiguration cfg = cfgBuilder.Build();
-
             this.options = options;
-            var serviceCollection = new ServiceCollection();
-            serviceCollection.AddHttpClient();
-            serviceCollection.AddCloudflareClient(cfg);
-            ServiceProvider services = serviceCollection.BuildServiceProvider();
-            cloudflareClient = services.GetRequiredService<ICloudflareClient>();
-
-            // RSA service provider
-            var rsaCryptoServiceProvider = new RSACryptoServiceProvider(2048);
-            if (string.IsNullOrEmpty(options.Key))
-            {
-                Program.LogLine("Generating new key for ACME.");
-                var exportKey = rsaCryptoServiceProvider.ExportCspBlob(true);
-                var strKey = Convert.ToBase64String(exportKey);
-
-                if (File.Exists("acmekey.key"))
-                {
-
-                    var result = ConsoleInput.Prompt("WARNING - acmekey.key already exists - do you wish to overwrite?", ["y", "yes", "n", "no"]);
-                    if (!ConsoleInput.PositivePromptAnswers.Contains(result, StringComparer.OrdinalIgnoreCase))
-                    {
-                        // user doesn't wish to overwrite the key. Abort
-                        throw new Exception("User aborted");
-                    }
-                }
-
-                File.WriteAllText("acmekey.key", strKey);
-            }
-            else
-            {
-                var key = Convert.FromBase64String(File.ReadAllText(options.Key));
-                rsaCryptoServiceProvider.ImportCspBlob(key);
-            }
-
-            var rsaKey = RSA.Create(rsaCryptoServiceProvider.ExportParameters(true));
-            acmeClient = new ACMEClient(
-                new Uri(options.Environment == AcmeEnvironment.ProductionV2 ? ACMEEnvironment.ProductionV2 : ACMEEnvironment.StagingV2),
-                rsaKey,
-                new HttpClient());
+            this.cloudflareClient = cloudflareClient;
+            this.acmeClient = acmeClient;
         }
 
         public async Task ValidateCloudflareConnection()
@@ -119,7 +72,7 @@
 
         public async Task ValidateACMEConnection()
         {
-            acmeDirectory = await acmeClient.InitializeAsync();
+            acmeDirectory = await acmeClient.GetDirectoryAsync();
             Kenc.ACMELib.ACMEObjects.Account account = null;
             if (!string.IsNullOrEmpty(options.Key))
             {
@@ -146,7 +99,7 @@
             if (account == null)
             {
                 Program.LogLine("Creating user..");
-                Program.LogLine($"By creating this user, you acknowledge the terms of service: {acmeDirectory.Meta.TermsOfService}");
+                Program.LogLine($"By creating this user, you acknowledge the terms of service: {acmeDirectory.Meta?.TermsOfService}");
                 Program.Log("Enter email address for user: ");
                 var userContact = Console.ReadLine();
                 try
@@ -224,18 +177,7 @@
             await Task.WhenAll(completionTasks);
 
             // now that we have validated that all DNS records exists AND completed the challenges - let's check if they completed succesfully
-            Task<AuthorizationChallengeResponse>[] authorizationTasks = order.Authorizations.Select(async challenge =>
-            {
-                AuthorizationChallengeResponse c;
-                do
-                {
-                    c = await acmeClient.GetAuthorizationChallengeAsync(challenge);
-
-                }
-                while (c == null || c.Status == ACMEStatus.Pending);
-
-                return c;
-            }).ToArray();
+            IEnumerable<Task<AuthorizationChallengeResponse>> authorizationTasks = order.Authorizations.Select(uri => acmeClient.WaitForAuthorizationAsync(uri, PollingTimeout));
 
             AuthorizationChallengeResponse[] authorizationResults = await Task.WhenAll(authorizationTasks);
             IEnumerable<IGrouping<ACMEStatus, AuthorizationChallengeResponse>> groupedByStatus = authorizationResults.GroupBy(x => x.Status);
@@ -266,15 +208,8 @@
 
         public async Task<Order> ValidateOrder(Order order)
         {
-            order = await acmeClient.UpdateOrderAsync(order);
+            order = await acmeClient.WaitForOrderAsync(order, PollingTimeout);
             Program.LogLine($"Order status:{order.Status}", true);
-
-            while (order.Status == ACMEStatus.Processing)
-            {
-                await Task.Delay(500);
-                Program.LogLine("Order status = processing; updating..", true);
-                order = await acmeClient.UpdateOrderAsync(order);
-            }
 
             if (order.Status == ACMEStatus.Ready)
             {
@@ -287,13 +222,11 @@
 
         public async Task RetrieveCertificates(Order order)
         {
-            var certKey = new RSACryptoServiceProvider(4096);
+            using var certKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             Order certOrder = await acmeClient.RequestCertificateAsync(order, certKey);
-            while (certOrder.Status == ACMEStatus.Processing)
+            if (certOrder.Status == ACMEStatus.Processing)
             {
-                await Task.Delay(500);
-                Program.LogLine("Order status = processing; updating..", true);
-                certOrder = await acmeClient.UpdateOrderAsync(certOrder);
+                certOrder = await acmeClient.WaitForOrderAsync(certOrder, PollingTimeout);
             }
 
             if (certOrder.Status != ACMEStatus.Valid)
@@ -301,7 +234,8 @@
                 throw new Exception($"Failed to order certificates with {certOrder.Status}, {certOrder.Error.Detail}");
             }
 
-            X509Certificate2 cert = await acmeClient.GetCertificateAsync(certOrder);
+            X509Certificate2Collection chain = await acmeClient.GetCertificateChainAsync(certOrder);
+            X509Certificate2 cert = chain[0];
             var certdata = cert.Export(X509ContentType.Cert);
             var publicKeyFilename = $"{FixFilename(certOrder.Identifiers[0].Value)}.crt";
             File.WriteAllBytes(publicKeyFilename, certdata);
@@ -334,22 +268,10 @@
                 var certificateFileName = $"{FixFilename(certOrder.Identifiers[0].Value)}.cert.pem";
                 await File.WriteAllBytesAsync(certificateFileName, Encoding.ASCII.GetBytes(certificatePem));
 
-                // build up the certificate chain and export as well 
-                X509Chain ch = new();
-                ch.ChainPolicy.RevocationMode = X509RevocationMode.Online;
-                ch.Build(cert);
-
                 var stringBuilder = new StringBuilder();
-                foreach (X509ChainElement element in ch.ChainElements)
+                foreach (X509Certificate2 issuer in chain.Skip(1))
                 {
-                    if (element.Certificate.Thumbprint.Equals(cert.Thumbprint, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var elementPem = PemEncoding.Write("CERTIFICATE", element.Certificate.RawData);
-                    stringBuilder.Append(elementPem);
-                    stringBuilder.AppendLine();
+                    stringBuilder.AppendLine(issuer.ExportCertificatePem());
                 }
 
                 var certificateChainFileName = $"{FixFilename(certOrder.Identifiers[0].Value)}.chain.pem";
@@ -383,24 +305,24 @@
             return filename;
         }
 
-        private static async Task<Order> NewOrderAsync(ACMEClient acmeClient, IEnumerable<OrderIdentifier> domains)
+        private static async Task<Order> NewOrderAsync(IACMEClient acmeClient, IEnumerable<OrderIdentifier> domains)
         {
             Order result = await acmeClient.OrderAsync(domains);
             return result;
         }
 
-        private static async Task<AuthorizationChallengeResponse> NewAuthorizationAsync(ACMEClient acmeClient, string domain)
+        private static async Task<AuthorizationChallengeResponse> NewAuthorizationAsync(IACMEClient acmeClient, string domain)
         {
             return await acmeClient.NewAuthorizationAsync(domain);
         }
 
-        private static async Task<List<AuthorizationChallengeResponse>> RetrieveAuthz(ACMEClient acmeClient, Uri[] uris)
+        private static async Task<List<AuthorizationChallengeResponse>> RetrieveAuthz(IACMEClient acmeClient, Uri[] uris)
         {
             var tasks = uris.Select(x => acmeClient.GetAuthorizationChallengeAsync(x)).ToList();
             return [.. (await Task.WhenAll(tasks))];
         }
 
-        private static async Task<AuthorizationChallengeResponse> CompleteChallenge(ACMEClient acmeClient, AuthorizationChallenge challenge)
+        private static async Task<AuthorizationChallengeResponse> CompleteChallenge(IACMEClient acmeClient, AuthorizationChallenge challenge)
         {
             return await acmeClient.CompleteChallengeAsync(challenge.Url, challenge.Token, challenge.AuthorizationToken);
         }

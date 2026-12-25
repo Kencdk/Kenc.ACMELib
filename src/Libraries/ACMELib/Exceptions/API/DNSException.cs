@@ -6,7 +6,7 @@
     [ACMEException("urn:ietf:params:acme:error:dns")]
     public class DNSException : ACMEException
     {
-        public DNSException(int status, string detail) : base(status, detail)
+        public DNSException(int status, string? detail) : base(status, detail)
         {
         }
     }

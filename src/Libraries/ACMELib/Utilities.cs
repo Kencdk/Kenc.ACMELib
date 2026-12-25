@@ -27,7 +27,10 @@
                 throw new ArgumentNullException(nameof(jwk));
             }
 
-            var json = "{\"e\":\"" + jwk.Exponent + "\",\"kty\":\"RSA\",\"n\":\"" + jwk.Modulus + "\"}";
+            // RFC 7638 prescribes the members and their order.
+            var json = jwk.KeyType == "EC"
+                ? $"{{\"crv\":\"{jwk.Curve}\",\"kty\":\"EC\",\"x\":\"{jwk.X}\",\"y\":\"{jwk.Y}\"}}"
+                : $"{{\"e\":\"{jwk.Exponent}\",\"kty\":\"RSA\",\"n\":\"{jwk.Modulus}\"}}";
 
             using var sha256 = SHA256.Create();
             return Utilities.Base64UrlEncoded(sha256.ComputeHash(Encoding.UTF8.GetBytes(json)));

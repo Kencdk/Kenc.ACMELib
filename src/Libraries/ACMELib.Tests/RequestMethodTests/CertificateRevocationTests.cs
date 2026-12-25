@@ -5,6 +5,7 @@ namespace Kenc.ACMELibCore.Tests.RequestMethodTests
     using System.Threading.Tasks;
     using FluentAssertions;
     using Kenc.ACMELib;
+    using Kenc.ACMELib.ACMEObjects;
     using Kenc.ACMELibCore.Tests.Mocks;
     using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -16,6 +17,7 @@ namespace Kenc.ACMELibCore.Tests.RequestMethodTests
         {
             TestSystem testSystem = new TestSystem()
                 .WithDirectoryResponse()
+                .WithResponse(TestHelpers.AcmeDirectory.NewAccount, new Account(), locationHeader: new Uri(TestHelpers.BaseUri, "/account/1234"))
                 .WithResponse(TestHelpers.AcmeDirectory.RevokeCertificate, string.Empty);
             (ACMEClient acmeClient, _) = testSystem.Build();
 

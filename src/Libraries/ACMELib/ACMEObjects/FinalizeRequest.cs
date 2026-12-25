@@ -8,6 +8,6 @@
     public class FinalizeRequest
     {
         [JsonPropertyName("csr")]
-        public string CSR { get; set; }
+        public string CSR { get; set; } = null!;
     }
 }

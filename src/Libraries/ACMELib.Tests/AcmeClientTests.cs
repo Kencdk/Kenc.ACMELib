@@ -27,7 +27,7 @@
                      .Returns((HttpRequestMessage request, CancellationToken token) =>
                      {
                          httpRequestMessage = request;
-                         return Task.FromResult(new HttpResponseMessage());
+                         return Task.FromResult(new HttpResponseMessage { Content = new StringContent("{}") });
                      })
                      .Verifiable();
 
@@ -51,7 +51,7 @@
 
             messageHandlerMock.Protected()
                      .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.Is<HttpRequestMessage>(x => x.RequestUri == TestHelpers.AcmeDirectory.NewAccount), ItExpr.IsAny<CancellationToken>())
-                     .Returns((HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage()))
+                     .Returns((HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage { Content = new StringContent("{}") }))
                      .Verifiable();
 
             var httpClient = new HttpClient(messageHandlerMock.Object);

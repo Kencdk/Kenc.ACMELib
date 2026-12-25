@@ -6,7 +6,7 @@
     [ACMEException("urn:ietf:params:acme:error:tls")]
     public class TLSException : ACMEException
     {
-        public TLSException(int status, string detail) : base(status, detail)
+        public TLSException(int status, string? detail) : base(status, detail)
         {
         }
     }

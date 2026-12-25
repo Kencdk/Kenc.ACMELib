@@ -6,7 +6,7 @@
     [ACMEException("urn:ietf:params:acme:error:connection")]
     public class ConnectionException : ACMEException
     {
-        public ConnectionException(int status, string detail) : base(status, detail)
+        public ConnectionException(int status, string? detail) : base(status, detail)
         {
         }
     }
