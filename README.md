@@ -4,7 +4,7 @@
 [![Bugs](https://img.shields.io/github/issues/Kencdk/Kenc.ACMELib/bug.svg)](https://github.com/Kencdk/Kenc.ACMELib/issues?utf8=✓&q=is%3Aissue+is%3Aopen+label%3Abug)
 [![NuGet](https://img.shields.io/nuget/v/Kenc.ACMELib.svg)][NuGet]
 
-Free and open source software [ACME protocol v2](https://tools.ietf.org/html/rfc8555) implementation in C# .NET Core, allowing cross-platform automated interaction with certificate authorities like [Let's Encrypt](https://letsencrypt.org/).
+Free and open source software [ACME protocol v2](https://tools.ietf.org/html/rfc8555) implementation for .NET, allowing cross-platform automated interaction with certificate authorities like [Let's Encrypt](https://letsencrypt.org/).
 
 ## Contributing
 
@@ -13,7 +13,11 @@ Free and open source software [ACME protocol v2](https://tools.ietf.org/html/rfc
 ## Getting Started
 
 * Install [NuGet package][NuGet].
+* Read the [usage guide](src/Libraries/ACMELib/docs/README.md).
 * Take a look at the [examples](src/Examples/).
+* Upgrading? See the [changelog](CHANGELOG.md).
+
+The package targets .NET 11, .NET 10 and .NET Standard 2.1.
 
 ## Feedback
 

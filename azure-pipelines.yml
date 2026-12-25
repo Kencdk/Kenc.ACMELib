@@ -7,8 +7,9 @@ pool:
   vmImage: 'ubuntu-latest'
 
 variables:
-   major: 1
-   minor: 0
+   # Published versions are date based, a lower major version would never be offered as an update.
+   major: 2027
+   minor: 1
    beta: ${{ variables.beta }} 
    solution: '**/*.slnx'
    buildConfiguration: 'Release'
@@ -24,16 +25,14 @@ stages:
     timeoutInMinutes: 1 # how long to run the job before automatically cancelling
     condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
     variables:
-       patch: $[counter(variables['minor'], 0)]
+       patch: $[counter(format('{0}.{1}', variables['major'], variables['minor']), 1)]
     steps:
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor).$(patch)"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(patch)"
         condition: ne(variables['beta'], true)
         name: SetMainBuildName
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor).$(patch)-beta"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(patch)"
         condition: eq(variables['beta'], true)
         name: SetMainBuildNameBeta
   - job: Build_Branch_Version_Number
@@ -45,12 +44,10 @@ stages:
     steps:
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor)-PullRequest.$(prpatch)"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(prpatch)"
         condition: eq(variables['Build.Reason'], 'PullRequest')
         name: SetPRBuildName
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor)-$(Build.SourceBranchName).$(brpatch)"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(brpatch)"
         condition: ne(variables['Build.Reason'], 'PullRequest')
         name: SetBranchBuildName
 
@@ -76,9 +73,9 @@ stages:
         useGlobalJson: true
     - script: dotnet restore $(solution)
       name: dotnet_restore
-    - script: "dotnet build $(solution) -c $(BuildConfiguration) /p:version=$(Build.BuildNumber) /p:assemblyversion=$(assemblyVersionStr)"
+    - script: "dotnet build $(solution) --no-restore -c $(BuildConfiguration) /p:Version=$(Build.BuildNumber)"
       name:  dotnet_build
-    - script: "dotnet test $(solution) --logger trx"
+    - script: "dotnet test $(solution) --no-build -c $(BuildConfiguration) --logger trx"
       name:  dotnet_test
     - task: CopyFiles@2
       inputs:

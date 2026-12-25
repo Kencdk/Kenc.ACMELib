@@ -16,6 +16,9 @@
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Local builds only, the pipeline passes its own version. -->
+    <VersionPrefix>2027.1.1</VersionPrefix>
+    <ContinuousIntegrationBuild Condition="'$(TF_BUILD)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <!-- include Ken Christensen in all assemblies -->
