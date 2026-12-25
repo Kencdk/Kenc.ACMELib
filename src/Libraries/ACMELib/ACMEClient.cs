@@ -3,6 +3,7 @@
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using System.Diagnostics;
     using System.Linq;
     using System.Net;
     using System.Net.Http;
@@ -20,12 +21,13 @@
     using Kenc.ACMELib.Exceptions;
     using Kenc.ACMELib.Exceptions.API;
     using Kenc.ACMELib.JsonWebSignature;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Abstractions;
 
     /// <summary>
     /// Implementation of an ACME client.
     /// Following https://www.rfc-editor.org/rfc/rfc8555
     /// </summary>
-    /// <inheritdoc/>
     public class ACMEClient : IACMEClient
     {
         internal const string HttpClientName = "ACME";
@@ -46,6 +48,8 @@
         private readonly Func<HttpClient> createHttpClient;
         private readonly Uri endpoint;
         private readonly Jws jws;
+        private readonly ILogger logger;
+        private readonly AcmeMetrics metrics;
         private readonly ConcurrentStack<string> nonces = new();
 
         public ACMEDirectory? Directory { get; private set; }
@@ -58,7 +62,18 @@
         /// <param name="endpoint">The selected endpoint of the ACME server.</param>
         /// <param name="rsaKey">Encryption key for account.</param>
         /// <param name="httpClient">An instance of a <see cref="HttpClient"/> for API requests.</param>
-        public ACMEClient(Uri endpoint, RSA rsaKey, HttpClient httpClient) : this(endpoint, rsaKey, () => httpClient)
+        public ACMEClient(Uri endpoint, RSA rsaKey, HttpClient httpClient) : this(endpoint, rsaKey, httpClient, NullLogger<ACMEClient>.Instance)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ACMEClient"/> class.
+        /// </summary>
+        /// <param name="endpoint">The selected endpoint of the ACME server.</param>
+        /// <param name="rsaKey">Encryption key for account.</param>
+        /// <param name="httpClient">An instance of a <see cref="HttpClient"/> for API requests.</param>
+        /// <param name="logger">Receives diagnostic messages.</param>
+        public ACMEClient(Uri endpoint, RSA rsaKey, HttpClient httpClient, ILogger<ACMEClient> logger) : this(endpoint, rsaKey, () => httpClient, logger, AcmeMetrics.Shared)
         {
             _ = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         }
@@ -69,7 +84,7 @@
         /// <param name="endpoint">The selected endpoint of the ACME server.</param>
         /// <param name="rsaKey">Encryption key for account.</param>
         /// <param name="httpClientFactory">Intance of <see cref="IHttpClientFactory"/> to create an instance of <see cref="HttpClient"/></param>
-        public ACMEClient(Uri endpoint, RSA rsaKey, IHttpClientFactory httpClientFactory) : this(endpoint, rsaKey, () => httpClientFactory.CreateClient(HttpClientName))
+        public ACMEClient(Uri endpoint, RSA rsaKey, IHttpClientFactory httpClientFactory) : this(endpoint, rsaKey, () => httpClientFactory.CreateClient(HttpClientName), NullLogger<ACMEClient>.Instance, AcmeMetrics.Shared)
         {
             _ = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         }
@@ -80,20 +95,31 @@
         /// <param name="endpoint">The selected endpoint of the ACME server.</param>
         /// <param name="rsaKey">Encryption key for account.</param>
         /// <param name="createHttpClient">Provides the client to send a request with.</param>
-        internal ACMEClient(Uri endpoint, RSA rsaKey, Func<HttpClient> createHttpClient)
+        /// <param name="logger">Receives diagnostic messages.</param>
+        /// <param name="metrics">Instruments to record to.</param>
+        internal ACMEClient(Uri endpoint, RSA rsaKey, Func<HttpClient> createHttpClient, ILogger<ACMEClient> logger, AcmeMetrics metrics)
         {
             this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
             _ = rsaKey ?? throw new ArgumentNullException(nameof(rsaKey));
+            this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
             this.createHttpClient = createHttpClient;
+            this.metrics = metrics;
             jws = new Jws(rsaKey, string.Empty);
         }
 
-        public async Task<AuthorizationChallengeResponse> CompleteChallengeAsync(Uri uri, string token, string authorization, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<AuthorizationChallengeResponse> CompleteChallengeAsync(Uri uri, string token, string authorization, CancellationToken cancellationToken = default)
         {
-            return await RespondToChallengeAsync(uri, cancellationToken).ConfigureAwait(false);
+            return ExecuteAsync("complete_challenge", () => RespondToChallengeAsync(uri, cancellationToken));
         }
 
-        public async Task<Account> GetAccountAsync(CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<Account> GetAccountAsync(CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("get_account", () => GetAccountCoreAsync(cancellationToken));
+        }
+
+        private async Task<Account> GetAccountCoreAsync(CancellationToken cancellationToken)
         {
             ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken).ConfigureAwait(false);
             var message = new NewAccountRequest { OnlyReturnExisting = true };
@@ -101,7 +127,13 @@
             return await PostAccountAsync(directory.NewAccount, message, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<AuthorizationChallengeResponse> GetAuthorizationChallengeAsync(Uri uri, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<AuthorizationChallengeResponse> GetAuthorizationChallengeAsync(Uri uri, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("get_authorization", () => GetAuthorizationChallengeCoreAsync(uri, cancellationToken));
+        }
+
+        private async Task<AuthorizationChallengeResponse> GetAuthorizationChallengeCoreAsync(Uri uri, CancellationToken cancellationToken)
         {
             AuthorizationChallengeResponse result = await PostAsGetAsync(uri, AcmeJsonContext.Default.AuthorizationChallengeResponse, cancellationToken).ConfigureAwait(false);
 
@@ -117,7 +149,13 @@
             return result;
         }
 
-        public async Task<X509Certificate2> GetCertificateAsync(Order order, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<X509Certificate2> GetCertificateAsync(Order order, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("get_certificate", () => GetCertificateCoreAsync(order, cancellationToken));
+        }
+
+        private async Task<X509Certificate2> GetCertificateCoreAsync(Order order, CancellationToken cancellationToken)
         {
             if (order == null)
             {
@@ -140,7 +178,13 @@
 #endif
         }
 
-        public async Task<ACMEDirectory> GetDirectoryAsync(CancellationToken token = default)
+        /// <inheritdoc/>
+        public Task<ACMEDirectory> GetDirectoryAsync(CancellationToken token = default)
+        {
+            return ExecuteAsync("get_directory", () => GetDirectoryCoreAsync(token));
+        }
+
+        private async Task<ACMEDirectory> GetDirectoryCoreAsync(CancellationToken token)
         {
             ACMEDirectory directory = await RequestDirectoryAsync(token).ConfigureAwait(false);
             Directory = directory;
@@ -164,7 +208,13 @@
             return directory;
         }
 
-        public async Task<AuthorizationChallengeResponse> NewAuthorizationAsync(string domain, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<AuthorizationChallengeResponse> NewAuthorizationAsync(string domain, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("create_authorization", () => NewAuthorizationCoreAsync(domain, cancellationToken));
+        }
+
+        private async Task<AuthorizationChallengeResponse> NewAuthorizationCoreAsync(string domain, CancellationToken cancellationToken)
         {
             ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken).ConfigureAwait(false);
             if (directory.NewAuthz == null)
@@ -177,7 +227,13 @@
             return await PostAsync(directory.NewAuthz, request, AcmeJsonContext.Default.NewAuthorizationRequest, AcmeJsonContext.Default.AuthorizationChallengeResponse, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<Order> OrderAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("create_order", () => OrderCoreAsync(identifiers, cancellationToken));
+        }
+
+        private async Task<Order> OrderCoreAsync(IEnumerable<OrderIdentifier> identifiers, CancellationToken cancellationToken)
         {
             ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken).ConfigureAwait(false);
             var message = new NewOrderRequest { Identifiers = identifiers.ToArray() };
@@ -185,7 +241,13 @@
             return await PostAsync(directory.NewOrder, message, AcmeJsonContext.Default.NewOrderRequest, AcmeJsonContext.Default.Order, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<Account> RegisterAsync(string[] contacts, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<Account> RegisterAsync(string[] contacts, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("create_account", () => RegisterCoreAsync(contacts, cancellationToken));
+        }
+
+        private async Task<Account> RegisterCoreAsync(string[] contacts, CancellationToken cancellationToken)
         {
             ACMEDirectory directory = await EnsureDirectoryAsync(cancellationToken).ConfigureAwait(false);
             var message = new NewAccountRequest
@@ -197,7 +259,13 @@
             return await PostAccountAsync(directory.NewAccount, message, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<Order> RequestCertificateAsync(Order order, RSACryptoServiceProvider key, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<Order> RequestCertificateAsync(Order order, RSACryptoServiceProvider key, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("finalize_order", () => RequestCertificateCoreAsync(order, key, cancellationToken));
+        }
+
+        private async Task<Order> RequestCertificateCoreAsync(Order order, RSACryptoServiceProvider key, CancellationToken cancellationToken)
         {
             if (order == null)
             {
@@ -221,7 +289,13 @@
             return result;
         }
 
-        public async Task RevokeCertificateAsync(X509Certificate certificate, RevocationReason revocationReason, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task RevokeCertificateAsync(X509Certificate certificate, RevocationReason revocationReason, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("revoke_certificate", () => RevokeCertificateCoreAsync(certificate, revocationReason, cancellationToken));
+        }
+
+        private async Task RevokeCertificateCoreAsync(X509Certificate certificate, RevocationReason revocationReason, CancellationToken cancellationToken)
         {
             if (certificate == null)
             {
@@ -255,12 +329,19 @@
                 requireAccount: false).ConfigureAwait(false);
         }
 
-        public async Task<AuthorizationChallengeResponse> UpdateChallengeAsync(Uri uri, string token, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<AuthorizationChallengeResponse> UpdateChallengeAsync(Uri uri, string token, CancellationToken cancellationToken = default)
         {
-            return await RespondToChallengeAsync(uri, cancellationToken).ConfigureAwait(false);
+            return ExecuteAsync("complete_challenge", () => RespondToChallengeAsync(uri, cancellationToken));
         }
 
-        public async Task<Order> UpdateOrderAsync(Order order, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Task<Order> UpdateOrderAsync(Order order, CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync("get_order", () => UpdateOrderCoreAsync(order, cancellationToken));
+        }
+
+        private async Task<Order> UpdateOrderCoreAsync(Order order, CancellationToken cancellationToken)
         {
             if (order == null)
             {
@@ -345,6 +426,54 @@
             return account;
         }
 
+        private Task ExecuteAsync(string operation, Func<Task> action)
+        {
+            return ExecuteAsync(operation, async () =>
+            {
+                await action().ConfigureAwait(false);
+                return true;
+            });
+        }
+
+        /// <summary>
+        /// Runs an operation within a span, and records its duration and outcome.
+        /// </summary>
+        private async Task<TResult> ExecuteAsync<TResult>(string operation, Func<Task<TResult>> action)
+        {
+            using Activity? activity = AcmeTelemetry.Source.StartActivity($"acme {operation}");
+            activity?.SetTag(AcmeTelemetry.OperationTag, operation);
+            activity?.SetTag(AcmeTelemetry.ServerAddressTag, endpoint.Host);
+
+            var started = Stopwatch.GetTimestamp();
+            string? errorType = null;
+            try
+            {
+                return await action().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                errorType = AcmeTelemetry.GetErrorType(exception);
+                activity?.SetTag(AcmeTelemetry.ErrorTypeTag, errorType);
+
+                // No description: servers repeat contacts and domains in the message.
+                activity?.SetStatus(ActivityStatusCode.Error);
+                throw;
+            }
+            finally
+            {
+                var elapsed = (Stopwatch.GetTimestamp() - started) / (double)Stopwatch.Frequency;
+                metrics.RecordOperation(operation, endpoint.Host, elapsed, errorType);
+                if (errorType == null)
+                {
+                    Log.OperationCompleted(logger, operation, endpoint.Host, elapsed);
+                }
+                else
+                {
+                    Log.OperationFailed(logger, operation, endpoint.Host, errorType);
+                }
+            }
+        }
+
         private async Task<ACMEDirectory> EnsureDirectoryAsync(CancellationToken cancellationToken)
         {
             return Directory ?? await GetDirectoryAsync(cancellationToken).ConfigureAwait(false);
@@ -405,6 +534,9 @@
                 }
                 catch (BadNonceException) when (attempt < MaxBadNonceRetries)
                 {
+                    metrics.RecordNonceRejection(endpoint.Host);
+                    Log.NonceRejected(logger, endpoint.Host, attempt + 1, MaxBadNonceRetries);
+
                     // The rejection carried a fresh nonce, which is on top of the stack.
                 }
             }

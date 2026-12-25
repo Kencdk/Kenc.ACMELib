@@ -13,6 +13,10 @@
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Hosting;
+    using OpenTelemetry;
+    using OpenTelemetry.Metrics;
+    using OpenTelemetry.Resources;
+    using OpenTelemetry.Trace;
 
     internal class Program
     {
@@ -56,6 +60,17 @@
                 acme.AccountKey = accountKey;
             });
             builder.Services.AddSingleton(options);
+
+            // System.Net.Http is the built-in instrumentation of HttpClient, its spans are nested in the ACME operations.
+            OpenTelemetryBuilder telemetry = builder.Services.AddOpenTelemetry()
+                .ConfigureResource(resource => resource.AddService("kenc-acme-cloudflare-example"))
+                .WithTracing(tracing => tracing.AddSource(AcmeTelemetry.ActivitySourceName, "System.Net.Http"))
+                .WithMetrics(metrics => metrics.AddMeter(AcmeTelemetry.MeterName, "System.Net.Http"));
+            if (!string.IsNullOrEmpty(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+            {
+                telemetry.UseOtlpExporter();
+            }
+
             builder.Services.AddSingleton<OrderDomains>();
 
             using IHost host = builder.Build();

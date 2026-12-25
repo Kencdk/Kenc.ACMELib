@@ -9,6 +9,8 @@
     <PackageReference Include="DnsClient" />
     <PackageReference Include="Kenc.Cloudflare" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
   </ItemGroup>
 
   <ItemGroup>

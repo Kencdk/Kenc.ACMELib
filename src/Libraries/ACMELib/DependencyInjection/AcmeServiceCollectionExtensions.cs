@@ -4,6 +4,7 @@ namespace Microsoft.Extensions.DependencyInjection
     using System.Net.Http;
     using Kenc.ACMELib;
     using Microsoft.Extensions.DependencyInjection.Extensions;
+    using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Options;
 
     /// <summary>
@@ -61,6 +62,9 @@ namespace Microsoft.Extensions.DependencyInjection
 
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<AcmeClientOptions>, AcmeClientOptionsValidator>());
             services.AddOptions<AcmeClientOptions>(optionsName).Configure(configure).ValidateOnStart();
+            services.AddLogging();
+            services.AddMetrics();
+            services.TryAddSingleton<AcmeMetrics>();
             return services.AddHttpClient(httpClientName);
         }
 
@@ -68,7 +72,12 @@ namespace Microsoft.Extensions.DependencyInjection
         {
             AcmeClientOptions options = provider.GetRequiredService<IOptionsMonitor<AcmeClientOptions>>().Get(optionsName);
             IHttpClientFactory httpClientFactory = provider.GetRequiredService<IHttpClientFactory>();
-            return new ACMEClient(options.DirectoryUri!, options.AccountKey!, () => httpClientFactory.CreateClient(httpClientName));
+            return new ACMEClient(
+                options.DirectoryUri!,
+                options.AccountKey!,
+                () => httpClientFactory.CreateClient(httpClientName),
+                provider.GetRequiredService<ILogger<ACMEClient>>(),
+                provider.GetRequiredService<AcmeMetrics>());
         }
     }
 }
