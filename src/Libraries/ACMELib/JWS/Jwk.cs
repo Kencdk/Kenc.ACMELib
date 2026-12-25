@@ -8,39 +8,48 @@
     public class Jwk
     {
         [JsonPropertyName("kty")]
-        public string KeyType { get; set; }
+        public string KeyType { get; set; } = null!;
 
         [JsonPropertyName("kid")]
-        public string KeyId { get; set; }
+        public string? KeyId { get; set; }
 
         [JsonPropertyName("use")]
-        public string Use { get; set; }
+        public string? Use { get; set; }
 
         [JsonPropertyName("n")]
-        public string Modulus { get; set; }
+        public string? Modulus { get; set; }
 
         [JsonPropertyName("e")]
-        public string Exponent { get; set; }
+        public string? Exponent { get; set; }
+
+        [JsonPropertyName("crv")]
+        public string? Curve { get; set; }
+
+        [JsonPropertyName("x")]
+        public string? X { get; set; }
+
+        [JsonPropertyName("y")]
+        public string? Y { get; set; }
 
         [JsonPropertyName("d")]
-        public string D { get; set; }
+        public string? D { get; set; }
 
         [JsonPropertyName("p")]
-        public string P { get; set; }
+        public string? P { get; set; }
 
         [JsonPropertyName("q")]
-        public string Q { get; set; }
+        public string? Q { get; set; }
 
         [JsonPropertyName("dp")]
-        public string DP { get; set; }
+        public string? DP { get; set; }
 
         [JsonPropertyName("dq")]
-        public string DQ { get; set; }
+        public string? DQ { get; set; }
 
         [JsonPropertyName("qi")]
-        public string InverseQ { get; set; }
+        public string? InverseQ { get; set; }
 
         [JsonPropertyName("alg")]
-        public string Algorithm { get; set; }
+        public string? Algorithm { get; set; }
     }
 }

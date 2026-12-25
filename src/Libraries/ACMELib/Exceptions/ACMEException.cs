@@ -1,7 +1,6 @@
 ﻿namespace Kenc.ACMELib.Exceptions
 {
     using System;
-    using System.Runtime.Serialization;
 
     /// <summary>
     /// Base class for all exceptions from the ACME protocol.
@@ -14,21 +13,22 @@
             private set;
         }
 
-        public string Descriptor
+        /// <summary>
+        /// Delay the server asked for before trying again, typically sent when rate limited.
+        /// </summary>
+        public TimeSpan? RetryAfter
+        {
+            get;
+            internal set;
+        }
+
+        public string? Descriptor
         {
             get;
             private set;
         }
 
-        private ACMEException()
-        {
-        }
-
-        private ACMEException(SerializationInfo info, StreamingContext context) : base(info, context)
-        {
-        }
-
-        public ACMEException(int status, string detail, string descriptor = default) : base(detail)
+        public ACMEException(int status, string? detail, string? descriptor = default) : base(detail)
         {
             Status = status;
             if (string.IsNullOrEmpty(descriptor))

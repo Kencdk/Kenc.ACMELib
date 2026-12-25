@@ -7,7 +7,7 @@ pool:
   vmImage: 'ubuntu-latest'
 
 variables:
-   major: 1
+   major: 2
    minor: 0
    beta: ${{ variables.beta }} 
    solution: '**/*.slnx'
@@ -24,16 +24,18 @@ stages:
     timeoutInMinutes: 1 # how long to run the job before automatically cancelling
     condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
     variables:
-       patch: $[counter(variables['minor'], 0)]
+       # Skipped jobs can evaluate the counter too, pull requests would use up release numbers.
+       ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+         patch: $[counter(format('{0}.{1}', variables['major'], variables['minor']), 0)]
+       ${{ else }}:
+         patch: 0
     steps:
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor).$(patch)"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(patch)"
         condition: ne(variables['beta'], true)
         name: SetMainBuildName
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor).$(patch)-beta"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(patch)"
         condition: eq(variables['beta'], true)
         name: SetMainBuildNameBeta
   - job: Build_Branch_Version_Number
@@ -45,12 +47,10 @@ stages:
     steps:
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor)-PullRequest.$(prpatch)"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(prpatch)"
         condition: eq(variables['Build.Reason'], 'PullRequest')
         name: SetPRBuildName
       - bash: |
            echo "##vso[build.updatebuildnumber]$(major).$(minor)-$(Build.SourceBranchName).$(brpatch)"
-           echo "##vso[task.setvariable variable=assemblyVersionStr]$(major).$(minor).$(brpatch)"
         condition: ne(variables['Build.Reason'], 'PullRequest')
         name: SetBranchBuildName
 
@@ -64,11 +64,21 @@ stages:
     timeoutInMinutes: 10 # how long to run the job before automatically cancelling
     displayName: Build_Steps
     steps:
+    - task: UseDotNet@2
+      displayName: Install .NET 10 runtime for the tests
+      inputs:
+        packageType: runtime
+        version: '10.0.x'
+    - task: UseDotNet@2
+      displayName: Install .NET SDK of global.json
+      inputs:
+        packageType: sdk
+        useGlobalJson: true
     - script: dotnet restore $(solution)
       name: dotnet_restore
-    - script: "dotnet build $(solution) -c $(BuildConfiguration) /p:version=$(Build.BuildNumber) /p:assemblyversion=$(assemblyVersionStr)"
+    - script: "dotnet build $(solution) --no-restore -c $(BuildConfiguration) /p:Version=$(Build.BuildNumber)"
       name:  dotnet_build
-    - script: "dotnet test $(solution) --logger trx"
+    - script: "dotnet test $(solution) --no-build -c $(BuildConfiguration) --logger trx"
       name:  dotnet_test
     - task: CopyFiles@2
       inputs:

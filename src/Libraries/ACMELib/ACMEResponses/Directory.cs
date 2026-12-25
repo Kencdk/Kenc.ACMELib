@@ -11,48 +11,48 @@
     public class ACMEDirectory
     {
         [JsonPropertyName("keyChange")]
-        public Uri KeyChange { get; set; }
+        public Uri KeyChange { get; set; } = null!;
 
         [JsonPropertyName("newNonce")]
-        public Uri NewNonce { get; set; }
+        public Uri NewNonce { get; set; } = null!;
 
         [JsonPropertyName("newAccount")]
-        public Uri NewAccount { get; set; }
+        public Uri NewAccount { get; set; } = null!;
 
         [JsonPropertyName("newOrder")]
-        public Uri NewOrder { get; set; }
+        public Uri NewOrder { get; set; } = null!;
 
         [JsonPropertyName("newAuthz")]
-        public Uri NewAuthz { get; set; }
+        public Uri? NewAuthz { get; set; }
 
         [JsonPropertyName("revokeCert")]
-        public Uri RevokeCertificate { get; set; }
+        public Uri RevokeCertificate { get; set; } = null!;
 
         [JsonPropertyName("meta")]
-        public DirectoryMeta Meta { get; set; }
+        public DirectoryMeta? Meta { get; set; }
 
         [JsonPropertyName("renewalInfo")]
-        public Uri RenewalInfo { get; set; }
+        public Uri? RenewalInfo { get; set; }
 
         [JsonExtensionData]
-        public Dictionary<string, JsonElement> ExtensionData { get; set; }
+        public Dictionary<string, JsonElement>? ExtensionData { get; set; }
     }
 
     public class DirectoryMeta
     {
         [JsonPropertyName("termsOfService")]
-        public string TermsOfService { get; set; }
+        public string? TermsOfService { get; set; }
 
         [JsonPropertyName("website")]
-        public Uri Website { get; set; }
+        public Uri? Website { get; set; }
 
         [JsonPropertyName("caaIdentities")]
-        public IReadOnlyList<string> CaaIdentities { get; set; }
+        public IReadOnlyList<string>? CaaIdentities { get; set; }
 
         [JsonPropertyName("profiles")]
-        public IReadOnlyDictionary<string, Uri> Profiles { get; set; }
+        public IReadOnlyDictionary<string, Uri>? Profiles { get; set; }
 
         [JsonExtensionData]
-        public Dictionary<string, JsonElement> ExtensionData { get; set; }
+        public Dictionary<string, JsonElement>? ExtensionData { get; set; }
     }
 }

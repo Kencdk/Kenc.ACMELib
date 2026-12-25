@@ -11,6 +11,8 @@
         Valid,
         Invalid,
         Revoked,
-        Ready
+        Ready,
+        Deactivated,
+        Expired
     }
 }

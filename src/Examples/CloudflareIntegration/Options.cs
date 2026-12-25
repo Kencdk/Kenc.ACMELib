@@ -20,7 +20,7 @@
         [Option('e', "Environment", Required = false, HelpText = "ACME Environment")]
         public AcmeEnvironment Environment { get; set; } = AcmeEnvironment.StagingV2;
 
-        [Option('k', "key", Required = false, HelpText = "RSA key to use for authenticating with ACME")]
+        [Option('k', "key", Required = false, HelpText = "Account key file, as written by this example. Generates a P-256 key when left out.")]
         public string Key { get; set; }
 
         [Option('f', "format", Required = false, HelpText = "Format to export certificate as.")]

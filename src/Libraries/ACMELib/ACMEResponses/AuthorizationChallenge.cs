@@ -9,19 +9,19 @@
     public class AuthorizationChallenge
     {
         [JsonPropertyName("type")]
-        public string Type { get; set; }
+        public string Type { get; set; } = null!;
 
         [JsonPropertyName("status")]
-        [JsonConverter(typeof(JsonStringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter<ACMEStatus>))]
         public ACMEStatus Status { get; set; }
 
         [JsonPropertyName("url")]
-        public Uri Url { get; set; }
+        public Uri Url { get; set; } = null!;
 
         [JsonPropertyName("token")]
-        public string Token { get; set; }
+        public string Token { get; set; } = null!;
 
         [JsonIgnore]
-        public string AuthorizationToken { get; set; }
+        public string? AuthorizationToken { get; set; }
     }
 }

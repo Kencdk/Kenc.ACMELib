@@ -8,7 +8,7 @@
     public class CertificateRevocationRequest
     {
         [JsonPropertyName("certificate")]
-        public string Certificate { get; set; }
+        public string Certificate { get; set; } = null!;
 
         [JsonPropertyName("reason")]
         public RevocationReason Reason { get; set; }

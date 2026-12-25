@@ -18,7 +18,7 @@
             while (true)
             {
                 var res = Console.ReadLine();
-                if (options.Contains(res, StringComparer.OrdinalIgnoreCase))
+                if (res != null && options.Contains(res, StringComparer.OrdinalIgnoreCase))
                 {
                     return res;
                 }

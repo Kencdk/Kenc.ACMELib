@@ -6,7 +6,7 @@
     [ACMEException("urn:ietf:params:acme:error:ratelimited")]
     public class RateLimitedException : ACMEException
     {
-        public RateLimitedException(int status, string detail) : base(status, detail)
+        public RateLimitedException(int status, string? detail) : base(status, detail)
         {
         }
     }

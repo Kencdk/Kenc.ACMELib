@@ -9,7 +9,7 @@
     [ACMEException("urn:ietf:params:acme:error:badnonce")]
     public class BadNonceException : ACMEException
     {
-        public BadNonceException(int status, string detail) : base(status, detail)
+        public BadNonceException(int status, string? detail) : base(status, detail)
         {
         }
     }
