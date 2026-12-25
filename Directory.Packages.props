@@ -1,13 +1,13 @@
 <Project>
   <!-- .NET packages. Older targets stay on the .NET 10 LTS versions, so consumers aren't pulled onto a newer major version. -->
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageVersion Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <PackageVersion Include="System.Text.Json" Version="11.0.1" />

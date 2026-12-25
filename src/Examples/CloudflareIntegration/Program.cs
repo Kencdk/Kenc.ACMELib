@@ -3,9 +3,16 @@
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Security.Cryptography;
     using System.Threading.Tasks;
     using CommandLine;
+    using Kenc.ACMELib;
     using Kenc.ACMELib.ACMEObjects;
+    using Kenc.Cloudflare.Core;
+    using Kenc.Cloudflare.Core.Clients;
+    using Microsoft.Extensions.Configuration;
+    using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Hosting;
 
     internal class Program
     {
@@ -33,13 +40,35 @@
 
             Program.options = options;
 
-            var orderDomains = new OrderDomains(options);
+            HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["Cloudflare:Username"] = options.Username,
+                ["Cloudflare:ApiKey"] = options.ApiKey,
+                ["Cloudflare:Endpoint"] = CloudflareAPIEndpoint.V4Endpoint.ToString(),
+            });
+
+            using RSA accountKey = AccountKey.LoadOrCreate(options.Key);
+            builder.Services.AddCloudflareClient(builder.Configuration.GetSection("Cloudflare"));
+            builder.Services.AddAcmeClient(acme =>
+            {
+                acme.DirectoryUri = new Uri(options.Environment == AcmeEnvironment.ProductionV2 ? ACMEEnvironment.ProductionV2 : ACMEEnvironment.StagingV2);
+                acme.AccountKey = accountKey;
+            });
+            builder.Services.AddSingleton(options);
+            builder.Services.AddSingleton<OrderDomains>();
+
+            using IHost host = builder.Build();
+            await host.StartAsync();
+
+            OrderDomains orderDomains = host.Services.GetRequiredService<OrderDomains>();
             await orderDomains.ValidateCloudflareConnection();
             await orderDomains.ValidateACMEConnection();
 
             Order order = await orderDomains.ValidateDomains();
             order = await orderDomains.ValidateOrder(order);
             await orderDomains.RetrieveCertificates(order);
+            await host.StopAsync();
         }
 
         private static void HandleParseError(IEnumerable<Error> errs)

@@ -28,6 +28,8 @@
     /// <inheritdoc/>
     public class ACMEClient : IACMEClient
     {
+        internal const string HttpClientName = "ACME";
+
         private const string ApplicationJoseAndJson = "application/jose+json";
         private const string ApplicationProblemJsonMime = "application/problem+json";
 
@@ -39,7 +41,9 @@
         // X.520 upper bound for a common name.
         private const int MaxCommonNameLength = 64;
 
-        private readonly HttpClient client;
+        private static readonly string UserAgent = CreateUserAgent();
+
+        private readonly Func<HttpClient> createHttpClient;
         private readonly Uri endpoint;
         private readonly Jws jws;
         private readonly ConcurrentStack<string> nonces = new();
@@ -54,22 +58,9 @@
         /// <param name="endpoint">The selected endpoint of the ACME server.</param>
         /// <param name="rsaKey">Encryption key for account.</param>
         /// <param name="httpClient">An instance of a <see cref="HttpClient"/> for API requests.</param>
-        public ACMEClient(Uri endpoint, RSA rsaKey, HttpClient httpClient)
+        public ACMEClient(Uri endpoint, RSA rsaKey, HttpClient httpClient) : this(endpoint, rsaKey, () => httpClient)
         {
-            client = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-            this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
-            _ = rsaKey ?? throw new ArgumentNullException(nameof(rsaKey));
-            jws = new Jws(rsaKey, string.Empty);
-
-            if (client.DefaultRequestHeaders.UserAgent.Count == 0)
-            {
-                // add the user agent header, if one isn't added already.
-                Type acmeClientType = typeof(ACMEClient);
-                AssemblyFileVersionAttribute? runtimeVersion = acmeClientType.Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>();
-
-                var userAgent = $"{acmeClientType.FullName}/{runtimeVersion?.Version} ({RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture})";
-                client.DefaultRequestHeaders.UserAgent.TryParseAdd(userAgent);
-            }
+            _ = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         }
 
         /// <summary>
@@ -78,8 +69,23 @@
         /// <param name="endpoint">The selected endpoint of the ACME server.</param>
         /// <param name="rsaKey">Encryption key for account.</param>
         /// <param name="httpClientFactory">Intance of <see cref="IHttpClientFactory"/> to create an instance of <see cref="HttpClient"/></param>
-        public ACMEClient(Uri endpoint, RSA rsaKey, IHttpClientFactory httpClientFactory) : this(endpoint, rsaKey, httpClientFactory.CreateClient("ACME"))
+        public ACMEClient(Uri endpoint, RSA rsaKey, IHttpClientFactory httpClientFactory) : this(endpoint, rsaKey, () => httpClientFactory.CreateClient(HttpClientName))
         {
+            _ = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+        }
+
+        /// <remarks>
+        /// <paramref name="createHttpClient"/> is called for every request, so factories can rotate handlers during the lifetime of this instance.
+        /// </remarks>
+        /// <param name="endpoint">The selected endpoint of the ACME server.</param>
+        /// <param name="rsaKey">Encryption key for account.</param>
+        /// <param name="createHttpClient">Provides the client to send a request with.</param>
+        internal ACMEClient(Uri endpoint, RSA rsaKey, Func<HttpClient> createHttpClient)
+        {
+            this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+            _ = rsaKey ?? throw new ArgumentNullException(nameof(rsaKey));
+            this.createHttpClient = createHttpClient;
+            jws = new Jws(rsaKey, string.Empty);
         }
 
         public async Task<AuthorizationChallengeResponse> CompleteChallengeAsync(Uri uri, string token, string authorization, CancellationToken cancellationToken = default)
@@ -273,6 +279,13 @@
             return result;
         }
 
+        private static string CreateUserAgent()
+        {
+            Type acmeClientType = typeof(ACMEClient);
+            AssemblyFileVersionAttribute? runtimeVersion = acmeClientType.Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>();
+            return $"{acmeClientType.FullName}/{runtimeVersion?.Version} ({RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture})";
+        }
+
         private static bool IsIpAddress(OrderIdentifier identifier)
         {
             return string.Equals(identifier.Type, "ip", StringComparison.OrdinalIgnoreCase);
@@ -410,6 +423,12 @@
         /// </summary>
         private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            HttpClient client = createHttpClient();
+            if (client.DefaultRequestHeaders.UserAgent.Count == 0)
+            {
+                request.Headers.UserAgent.TryParseAdd(UserAgent);
+            }
+
             HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
             // HEAD is only used to fetch a nonce, which the caller takes itself.

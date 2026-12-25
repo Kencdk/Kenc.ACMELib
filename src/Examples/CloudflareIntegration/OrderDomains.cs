@@ -6,7 +6,6 @@
     using System.IO;
     using System.Linq;
     using System.Net;
-    using System.Net.Http;
     using System.Security.Cryptography;
     using System.Security.Cryptography.X509Certificates;
     using System.Text;
@@ -17,13 +16,10 @@
     using Kenc.ACMELib.ACMEResponses;
     using Kenc.ACMELib.Examples.Shared;
     using Kenc.ACMELib.Exceptions.API;
-    using Kenc.Cloudflare.Core;
     using Kenc.Cloudflare.Core.Clients;
     using Kenc.Cloudflare.Core.Clients.Enums;
     using Kenc.Cloudflare.Core.Entities;
     using Kenc.Cloudflare.Core.Exceptions;
-    using Microsoft.Extensions.Configuration;
-    using Microsoft.Extensions.DependencyInjection;
     using TxtRecord = DnsClient.Protocol.TxtRecord;
 
     /// <summary>
@@ -33,61 +29,16 @@
     {
         private readonly Options options;
         private readonly ICloudflareClient cloudflareClient;
-        private readonly ACMEClient acmeClient;
+        private readonly IACMEClient acmeClient;
         private ACMEDirectory acmeDirectory;
 
         private Dictionary<string, Zone> CloudflareZones;
 
-        public OrderDomains(Options options)
+        public OrderDomains(Options options, ICloudflareClient cloudflareClient, IACMEClient acmeClient)
         {
-            var cfgBuilder = new ConfigurationBuilder();
-            cfgBuilder.AddInMemoryCollection(new Dictionary<string, string>
-            {
-                ["Username"] = options.Username,
-                ["ApiKey"] = options.ApiKey,
-                ["Endpoint"] = CloudflareAPIEndpoint.V4Endpoint.ToString(),
-            });
-            IConfiguration cfg = cfgBuilder.Build();
-
             this.options = options;
-            var serviceCollection = new ServiceCollection();
-            serviceCollection.AddHttpClient();
-            serviceCollection.AddCloudflareClient(cfg);
-            ServiceProvider services = serviceCollection.BuildServiceProvider();
-            cloudflareClient = services.GetRequiredService<ICloudflareClient>();
-
-            // RSA service provider
-            var rsaCryptoServiceProvider = new RSACryptoServiceProvider(2048);
-            if (string.IsNullOrEmpty(options.Key))
-            {
-                Program.LogLine("Generating new key for ACME.");
-                var exportKey = rsaCryptoServiceProvider.ExportCspBlob(true);
-                var strKey = Convert.ToBase64String(exportKey);
-
-                if (File.Exists("acmekey.key"))
-                {
-
-                    var result = ConsoleInput.Prompt("WARNING - acmekey.key already exists - do you wish to overwrite?", ["y", "yes", "n", "no"]);
-                    if (!ConsoleInput.PositivePromptAnswers.Contains(result, StringComparer.OrdinalIgnoreCase))
-                    {
-                        // user doesn't wish to overwrite the key. Abort
-                        throw new Exception("User aborted");
-                    }
-                }
-
-                File.WriteAllText("acmekey.key", strKey);
-            }
-            else
-            {
-                var key = Convert.FromBase64String(File.ReadAllText(options.Key));
-                rsaCryptoServiceProvider.ImportCspBlob(key);
-            }
-
-            var rsaKey = RSA.Create(rsaCryptoServiceProvider.ExportParameters(true));
-            acmeClient = new ACMEClient(
-                new Uri(options.Environment == AcmeEnvironment.ProductionV2 ? ACMEEnvironment.ProductionV2 : ACMEEnvironment.StagingV2),
-                rsaKey,
-                new HttpClient());
+            this.cloudflareClient = cloudflareClient;
+            this.acmeClient = acmeClient;
         }
 
         public async Task ValidateCloudflareConnection()
@@ -119,7 +70,7 @@
 
         public async Task ValidateACMEConnection()
         {
-            acmeDirectory = await acmeClient.InitializeAsync();
+            acmeDirectory = await acmeClient.GetDirectoryAsync();
             Kenc.ACMELib.ACMEObjects.Account account = null;
             if (!string.IsNullOrEmpty(options.Key))
             {
@@ -146,7 +97,7 @@
             if (account == null)
             {
                 Program.LogLine("Creating user..");
-                Program.LogLine($"By creating this user, you acknowledge the terms of service: {acmeDirectory.Meta.TermsOfService}");
+                Program.LogLine($"By creating this user, you acknowledge the terms of service: {acmeDirectory.Meta?.TermsOfService}");
                 Program.Log("Enter email address for user: ");
                 var userContact = Console.ReadLine();
                 try
@@ -383,24 +334,24 @@
             return filename;
         }
 
-        private static async Task<Order> NewOrderAsync(ACMEClient acmeClient, IEnumerable<OrderIdentifier> domains)
+        private static async Task<Order> NewOrderAsync(IACMEClient acmeClient, IEnumerable<OrderIdentifier> domains)
         {
             Order result = await acmeClient.OrderAsync(domains);
             return result;
         }
 
-        private static async Task<AuthorizationChallengeResponse> NewAuthorizationAsync(ACMEClient acmeClient, string domain)
+        private static async Task<AuthorizationChallengeResponse> NewAuthorizationAsync(IACMEClient acmeClient, string domain)
         {
             return await acmeClient.NewAuthorizationAsync(domain);
         }
 
-        private static async Task<List<AuthorizationChallengeResponse>> RetrieveAuthz(ACMEClient acmeClient, Uri[] uris)
+        private static async Task<List<AuthorizationChallengeResponse>> RetrieveAuthz(IACMEClient acmeClient, Uri[] uris)
         {
             var tasks = uris.Select(x => acmeClient.GetAuthorizationChallengeAsync(x)).ToList();
             return [.. (await Task.WhenAll(tasks))];
         }
 
-        private static async Task<AuthorizationChallengeResponse> CompleteChallenge(ACMEClient acmeClient, AuthorizationChallenge challenge)
+        private static async Task<AuthorizationChallengeResponse> CompleteChallenge(IACMEClient acmeClient, AuthorizationChallenge challenge)
         {
             return await acmeClient.CompleteChallengeAsync(challenge.Url, challenge.Token, challenge.AuthorizationToken);
         }
