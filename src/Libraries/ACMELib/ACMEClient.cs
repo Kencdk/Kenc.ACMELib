@@ -136,7 +136,12 @@
             }
 
             var result = await GetAsync<string>(order.Certificate, cancellationToken);
-            return new X509Certificate2(Encoding.UTF8.GetBytes(result));
+            var certificateBytes = Encoding.UTF8.GetBytes(result);
+#if NET10_0_OR_GREATER
+            return X509CertificateLoader.LoadCertificate(certificateBytes);
+#else
+            return new X509Certificate2(certificateBytes);
+#endif
         }
 
         public async Task<ACMEDirectory> GetDirectoryAsync(CancellationToken token = default)

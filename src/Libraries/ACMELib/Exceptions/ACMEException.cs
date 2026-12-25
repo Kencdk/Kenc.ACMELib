@@ -1,7 +1,6 @@
 ﻿namespace Kenc.ACMELib.Exceptions
 {
     using System;
-    using System.Runtime.Serialization;
 
     /// <summary>
     /// Base class for all exceptions from the ACME protocol.
@@ -18,14 +17,6 @@
         {
             get;
             private set;
-        }
-
-        private ACMEException()
-        {
-        }
-
-        private ACMEException(SerializationInfo info, StreamingContext context) : base(info, context)
-        {
         }
 
         public ACMEException(int status, string detail, string descriptor = default) : base(detail)

@@ -8,7 +8,13 @@
     -->
   <PropertyGroup>  
     <FileAlignment>512</FileAlignment>
-    <LangVersion>14.0</LangVersion>
+    <LangVersion>15.0</LangVersion>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- New advisories must stay visible without breaking builds of unchanged code. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
@@ -17,7 +23,7 @@
     <Company>Ken Christensen</Company>
     <Product>Kenc.ACMELib</Product>
     <Authors>Ken Christensen</Authors>
-    <Copyright>© 2025 Ken Christensen. All rights reserved.</Copyright>
+    <Copyright>© 2026 Ken Christensen. All rights reserved.</Copyright>
   </PropertyGroup>
 
   <!-- Saving some paths that are used elsewhere in MSBuild settings and targets -->

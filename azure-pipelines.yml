@@ -64,6 +64,16 @@ stages:
     timeoutInMinutes: 10 # how long to run the job before automatically cancelling
     displayName: Build_Steps
     steps:
+    - task: UseDotNet@2
+      displayName: Install .NET 10 runtime for the tests
+      inputs:
+        packageType: runtime
+        version: '10.0.x'
+    - task: UseDotNet@2
+      displayName: Install .NET SDK of global.json
+      inputs:
+        packageType: sdk
+        useGlobalJson: true
     - script: dotnet restore $(solution)
       name: dotnet_restore
     - script: "dotnet build $(solution) -c $(BuildConfiguration) /p:version=$(Build.BuildNumber) /p:assemblyversion=$(assemblyVersionStr)"

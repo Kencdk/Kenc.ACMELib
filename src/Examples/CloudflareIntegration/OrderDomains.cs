@@ -12,7 +12,6 @@
     using System.Text;
     using System.Threading.Tasks;
     using DnsClient;
-    using DnsClient.Protocol;
     using Kenc.ACMELib;
     using Kenc.ACMELib.ACMEObjects;
     using Kenc.ACMELib.ACMEResponses;
@@ -25,6 +24,7 @@
     using Kenc.Cloudflare.Core.Exceptions;
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
+    using TxtRecord = DnsClient.Protocol.TxtRecord;
 
     /// <summary>
     ///  Class containing logic to order domains.
