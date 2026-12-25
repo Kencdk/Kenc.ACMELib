@@ -222,7 +222,7 @@
 
         public async Task RetrieveCertificates(Order order)
         {
-            var certKey = new RSACryptoServiceProvider(4096);
+            using var certKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             Order certOrder = await acmeClient.RequestCertificateAsync(order, certKey);
             if (certOrder.Status == ACMEStatus.Processing)
             {

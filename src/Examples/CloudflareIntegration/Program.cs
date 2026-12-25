@@ -52,7 +52,7 @@
                 ["Cloudflare:Endpoint"] = CloudflareAPIEndpoint.V4Endpoint.ToString(),
             });
 
-            using RSA accountKey = AccountKey.LoadOrCreate(options.Key);
+            using AsymmetricAlgorithm accountKey = AccountKey.LoadOrCreate(options.Key);
             builder.Services.AddCloudflareClient(builder.Configuration.GetSection("Cloudflare"));
             builder.Services.AddAcmeClient(acme =>
             {
